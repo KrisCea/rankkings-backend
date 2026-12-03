@@ -32,8 +32,28 @@ public final class SocialDtos {
             Map<String, String> identifiers,
             Map<String, String> details,
             List<@Valid NewExternalLinkInput> externalLinks,
-            @Size(max = 200) String creatorName
+            @Size(max = 200) String creatorName,
+            String ownershipType,
+            @jakarta.validation.constraints.Email @Size(max = 254) String contactEmail,
+            @Size(max = 2048) String officialLink,
+            @Size(max = 2000) String ownershipExplanation
     ) {
+        public NewRankableItemInput(
+                String category,
+                String title,
+                String description,
+                NewCreatorInput creator,
+                Integer year,
+                String coverUrl,
+                Map<String, String> identifiers,
+                Map<String, String> details,
+                List<NewExternalLinkInput> externalLinks,
+                String creatorName
+        ) {
+            this(category, title, description, creator, year, coverUrl, identifiers, details,
+                    externalLinks, creatorName, null, null, null, null);
+        }
+
         public NewRankableItemInput(
                 String category,
                 String title,
@@ -45,7 +65,8 @@ public final class SocialDtos {
                 Map<String, String> details,
                 List<NewExternalLinkInput> externalLinks
         ) {
-            this(category, title, description, creator, year, coverUrl, identifiers, details, externalLinks, null);
+            this(category, title, description, creator, year, coverUrl, identifiers, details,
+                    externalLinks, null, null, null, null, null);
         }
 
         public NewCreatorInput creatorInput() {

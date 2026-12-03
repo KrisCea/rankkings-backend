@@ -8,7 +8,7 @@ info:
     X-User-Id para las operaciones autenticadas; los clientes no deben enviar
     ni poder suplantar ese encabezado. Los perfiles públicos pueden consultarse
     sin sesión; seguir perfiles y las demás acciones de participación requieren
-    autenticación. GET /users/me devuelve role=user o role=admin para que el
+    autenticación. GET /users/me devuelve el rol user, moderator o admin para que el
     cliente presente las opciones correspondientes, sin sustituir la
     autorización del servidor.
 servers:
@@ -213,6 +213,40 @@ paths:
       responses:
         "200":
           description: Rol de administrador asignado o ya existente.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AdminAssignment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/ServerError"
+  /admin/users/promote-moderator:
+    post:
+      tags: [Users]
+      operationId: promoteUserToModerator
+      summary: Asignar rol de moderador a una cuenta verificada
+      description: Solo un administrador puede asignar este rol a una cuenta registrada con correo verificado.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PromoteAdminInput"
+      responses:
+        "200":
+          description: Rol de moderador asignado o ya existente.
           content:
             application/json:
               schema:
@@ -542,7 +576,7 @@ components:
       enum: [individual, business]
     UserRole:
       type: string
-      enum: [user, admin]
+      enum: [user, moderator, admin]
     AdminAssignment:
       type: object
       additionalProperties: false

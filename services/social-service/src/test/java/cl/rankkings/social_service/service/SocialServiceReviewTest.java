@@ -7,6 +7,7 @@ import cl.rankkings.social_service.dto.SocialDtos.NewCommentInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewPostInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewRankableItemInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewReviewInput;
+import cl.rankkings.social_service.model.CommentLike;
 import cl.rankkings.social_service.model.PostComment;
 import cl.rankkings.social_service.model.PostRating;
 import cl.rankkings.social_service.model.SocialPost;
@@ -29,6 +30,8 @@ import java.util.Optional;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Instant;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -63,6 +66,8 @@ class SocialServiceReviewTest {
         itemPost.setItemId("item-1");
         itemPost.setAuthorId("owner");
         when(posts.findById("post-1")).thenReturn(Optional.of(itemPost));
+        JsonNode item = titleNode();
+        when(catalogClient.getItem("item-1", "reviewer")).thenReturn(item);
         JsonNode author = commentAuthorNode();
         when(identityClient.getUser("reviewer")).thenReturn(author);
         when(likes.countByCommentId(org.mockito.ArgumentMatchers.anyString())).thenReturn(0L);
@@ -94,6 +99,8 @@ class SocialServiceReviewTest {
         itemPost.setItemId("item-1");
         itemPost.setAuthorId("owner");
         when(posts.findById("post-1")).thenReturn(Optional.of(itemPost));
+        JsonNode item = titleNode();
+        when(catalogClient.getItem("item-1", "reviewer")).thenReturn(item);
         JsonNode author = commentAuthorNode();
         when(identityClient.getUser("reviewer")).thenReturn(author);
         when(likes.countByCommentId(anyString())).thenReturn(0L);
@@ -204,6 +211,7 @@ class SocialServiceReviewTest {
         NewPostInput postInput = new NewPostInput(null, itemInput, "item", "Mi publicación");
         JsonNode createdItem = org.mockito.Mockito.mock(JsonNode.class);
         stubString(createdItem, "id", "generated-item-id");
+        stubString(createdItem, "title", "Libro");
         JsonNode presentedItem = itemNode();
         stubString(createdItem, "postId", "");
         when(catalogClient.createItem(eq(itemInput), eq("reviewer"), anyString(), eq(true))).thenReturn(createdItem);
@@ -268,6 +276,46 @@ class SocialServiceReviewTest {
         verify(catalogClient, never()).getItem("item-1", "viewer");
     }
 
+    @Test
+    void placesFavoriteAuthorsPostsAndReviewsBeforeOtherFeedContent() {
+        SocialPost favoritePost = feedPost("fav-post", "favorite", "fav-item", Instant.parse("2026-01-01T10:00:00Z"));
+        SocialPost otherPost = feedPost("other-post", "other", "other-item", Instant.parse("2026-01-01T12:00:00Z"));
+        PostComment favoriteReview = new PostComment();
+        favoriteReview.setId("review-1");
+        favoriteReview.setPostId("fav-post");
+        favoriteReview.setAuthorId("favorite");
+        favoriteReview.setKind("review");
+        favoriteReview.setText("Worth seeing");
+        favoriteReview.setAuthorScore(8.0);
+        favoriteReview.setModerationStatus("approved");
+        favoriteReview.setCreatedAt(Instant.parse("2026-01-01T11:00:00Z"));
+        when(posts.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(otherPost, favoritePost));
+        when(comments.findByKindAndModerationStatusAndDeletedAtIsNullOrderByCreatedAtDesc("review", "approved"))
+                .thenReturn(List.of(favoriteReview));
+        when(posts.findById("fav-post")).thenReturn(Optional.of(favoritePost));
+        JsonNode item = itemNode();
+        JsonNode author = authorNode(false);
+        when(catalogClient.getItem(anyString(), eq("viewer"))).thenReturn(item);
+        when(identityClient.getUser(anyString())).thenReturn(author);
+        when(ratings.findByPostId(anyString())).thenReturn(List.of());
+        when(votes.countByPostId(anyString())).thenReturn(0L);
+        when(likes.countByCommentId("review-1")).thenReturn(3L);
+        when(likes.findByCommentIdAndUserId("review-1", "viewer"))
+                .thenReturn(Optional.of(new CommentLike()));
+        when(comments.countByPostIdAndModerationStatusAndDeletedAtIsNull(anyString(), eq("approved"))).thenReturn(0L);
+        when(shares.countByPostId(anyString())).thenReturn(0L);
+        when(postMediaService.mediaForPost(anyString(), eq("viewer"))).thenReturn(List.of());
+
+        List<Map<String, Object>> feed = socialService.feed("viewer", Set.of("favorite"));
+
+        assertEquals(List.of("review-1", "fav-post", "other-post"),
+                feed.stream().map(entry -> entry.get("id")).toList());
+        assertEquals("review", feed.getFirst().get("kind"));
+        Map<?, ?> reviewDetails = assertInstanceOf(Map.class, feed.getFirst().get("review"));
+        assertEquals(3L, reviewDetails.get("likesCount"));
+        assertEquals(true, reviewDetails.get("likedByCurrentUser"));
+    }
+
     private JsonNode authorNode(boolean verifiedAccount) {
         JsonNode author = org.mockito.Mockito.mock(JsonNode.class);
         stubString(author, "id", "reviewer");
@@ -299,6 +347,23 @@ class SocialServiceReviewTest {
         JsonNode averageRating = org.mockito.Mockito.mock(JsonNode.class);
         when(item.path("averageRating")).thenReturn(averageRating);
         when(averageRating.asDouble(0.0)).thenReturn(0.0);
+        return item;
+    }
+
+    private SocialPost feedPost(String id, String authorId, String itemId, Instant createdAt) {
+        SocialPost post = new SocialPost();
+        post.setId(id);
+        post.setAuthorId(authorId);
+        post.setItemId(itemId);
+        post.setKind("item");
+        post.setModerationStatus("approved");
+        post.setCreatedAt(createdAt);
+        return post;
+    }
+
+    private JsonNode titleNode() {
+        JsonNode item = org.mockito.Mockito.mock(JsonNode.class);
+        stubString(item, "title", "A work");
         return item;
     }
 

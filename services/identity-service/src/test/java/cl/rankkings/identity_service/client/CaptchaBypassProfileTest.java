@@ -31,10 +31,26 @@ class CaptchaBypassProfileTest {
                 "test_user",
                 "test@example.com",
                 "long-password",
-                ""
+                "",
+                true
         );
 
         assertTrue(validator.validate(input).stream()
                 .noneMatch(violation -> violation.getPropertyPath().toString().equals("captchaToken")));
+    }
+
+    @Test
+    void registrationRequiresTermsAcceptance() {
+        RegisterInput input = new RegisterInput(
+                "Test User",
+                "test_user",
+                "test@example.com",
+                "long-password",
+                "",
+                false
+        );
+
+        assertTrue(validator.validate(input).stream()
+                .anyMatch(violation -> violation.getPropertyPath().toString().equals("termsAccepted")));
     }
 }

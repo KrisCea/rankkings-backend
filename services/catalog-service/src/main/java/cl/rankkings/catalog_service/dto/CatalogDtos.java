@@ -6,6 +6,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Email;
 
 import java.time.Instant;
 import java.util.List;
@@ -37,7 +38,35 @@ public class CatalogDtos {
             boolean savedByCurrentUser,
             int savesCount,
             List<RankableItem.ExternalLinkEmbed> externalLinks,
-            String createdAt
+            String createdAt,
+            String ownershipStatus,
+            boolean monetizationEligible
+    ) {}
+
+    public record OwnershipClaimInput(
+            @NotBlank String ownershipType,
+            @NotBlank @Email @Size(max = 254) String contactEmail,
+            @Size(max = 2048) String officialLink,
+            @NotBlank @Size(max = 2000) String explanation
+    ) {}
+
+    public record OwnershipClaimDto(
+            String id,
+            String itemId,
+            String itemTitle,
+            String itemCategory,
+            String claimantId,
+            String ownershipType,
+            String contactEmail,
+            String officialLink,
+            String explanation,
+            String status,
+            String requestedAt,
+            String reviewReason
+    ) {}
+
+    public record OwnershipClaimDecisionInput(
+            @NotBlank @Size(max = 1000) String reason
     ) {}
 
     public record SavedItemDto(
@@ -57,8 +86,30 @@ public class CatalogDtos {
             List<@Valid ExternalLinkInput> externalLinks,
             @NotBlank String uploadedBy,
             boolean uploaderVerified,
-            @NotBlank String postId
-    ) {}
+            @NotBlank String postId,
+            String ownershipType,
+            @Email @Size(max = 254) String contactEmail,
+            @Size(max = 2048) String officialLink,
+            @Size(max = 2000) String ownershipExplanation
+    ) {
+        public CreateRankableItemInput(
+                String category,
+                String title,
+                String description,
+                CreatorInput creator,
+                Integer year,
+                String coverUrl,
+                Map<String, String> identifiers,
+                Map<String, String> details,
+                List<ExternalLinkInput> externalLinks,
+                String uploadedBy,
+                boolean uploaderVerified,
+                String postId
+        ) {
+            this(category, title, description, creator, year, coverUrl, identifiers, details,
+                    externalLinks, uploadedBy, uploaderVerified, postId, null, null, null, null);
+        }
+    }
 
     public record CreatorInput(
             @Size(max = 100) String id,

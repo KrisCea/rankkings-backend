@@ -8,6 +8,10 @@ import cl.rankkings.social_service.dto.SocialDtos.ShareInput;
 import cl.rankkings.social_service.dto.SocialDtos.ExternalMediaInput;
 import cl.rankkings.social_service.dto.SocialDtos.ImageUploadInput;
 import cl.rankkings.social_service.dto.SocialDtos.ModerationRejectionInput;
+import cl.rankkings.social_service.dto.ReportDtos.CreateReportInput;
+import cl.rankkings.social_service.dto.ReportDtos.ReportQueueItem;
+import cl.rankkings.social_service.dto.ReportDtos.ReviewReportInput;
+import cl.rankkings.social_service.service.ReportService;
 import cl.rankkings.social_service.service.PostMediaService;
 import cl.rankkings.social_service.service.SocialService;
 import jakarta.validation.Valid;
@@ -28,25 +32,41 @@ import org.springframework.web.bind.annotation.RestController;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequiredArgsConstructor
 public class SocialController {
     private final SocialService socialService;
     private final PostMediaService postMediaService;
+    private final ReportService reportService;
 
     @GetMapping("/posts")
     public List<Map<String, Object>> feed(
-            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId,
+            @RequestHeader(value = "X-Favorite-User-Ids", required = false) String favoriteIds
     ) {
-        return socialService.feed(viewerId);
+        return socialService.feed(viewerId, parseFavoriteIds(favoriteIds));
     }
 
     @GetMapping("/posts/featured")
     public List<Map<String, Object>> featured(
-            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId,
+            @RequestHeader(value = "X-Favorite-User-Ids", required = false) String favoriteIds
     ) {
-        return socialService.featured(viewerId);
+        return socialService.featured(viewerId, parseFavoriteIds(favoriteIds));
+    }
+
+    private Set<String> parseFavoriteIds(String favoriteIds) {
+        if (favoriteIds == null || favoriteIds.isBlank()) {
+            return Set.of();
+        }
+        return Arrays.stream(favoriteIds.split(","))
+                .map(String::trim)
+                .filter(value -> !value.isBlank())
+                .collect(Collectors.toUnmodifiableSet());
     }
 
     @GetMapping("/admin/moderation")
@@ -77,6 +97,44 @@ public class SocialController {
             @RequestHeader(value = "X-User-Id", required = false) String viewerId
     ) {
         return socialService.decideModeration(type, id, false, input.reason(), viewerId);
+    }
+
+    @GetMapping("/admin/reports")
+    public Map<String, Object> reportQueue(
+            @RequestParam(defaultValue = "pending") String status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return reportService.queue(status, page, viewerId);
+    }
+
+    @PostMapping("/admin/reports/{reportId}/review")
+    public ReportQueueItem reviewReport(
+            @PathVariable String reportId,
+            @Valid @RequestBody ReviewReportInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return reportService.review(reportId, input, viewerId);
+    }
+
+    @PostMapping("/reports/posts/{postId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReportQueueItem reportPost(
+            @PathVariable String postId,
+            @Valid @RequestBody CreateReportInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return reportService.reportPost(postId, input, viewerId);
+    }
+
+    @PostMapping("/reports/accounts/{accountId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReportQueueItem reportAccount(
+            @PathVariable String accountId,
+            @Valid @RequestBody CreateReportInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return reportService.reportAccount(accountId, input, viewerId);
     }
 
     @GetMapping("/posts/{id}")

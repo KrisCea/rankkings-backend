@@ -25,6 +25,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
+    private static final String TERMS_VERSION = "1.0";
     private final AccountRepository accounts;
     private final VerificationRepository verifications;
     private final CaptchaClient captchaClient;
@@ -33,6 +34,9 @@ public class AuthService {
 
     @Transactional
     public String register(RegisterInput input) {
+        if (!input.termsAccepted()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Debes aceptar los Términos y Condiciones");
+        }
         captchaClient.verify(input.captchaToken());
         String username = input.username().trim().toLowerCase(Locale.ROOT);
         String email = input.email().trim().toLowerCase(Locale.ROOT);
@@ -46,6 +50,8 @@ public class AuthService {
         account.setDisplayName(input.displayName().trim());
         account.setEmail(email);
         account.setPasswordHash(Credentials.hashPassword(input.password()));
+        account.setTermsAcceptedAt(Instant.now());
+        account.setTermsVersion(TERMS_VERSION);
         accounts.save(account);
         issueVerification(account);
         return account.getEmail();

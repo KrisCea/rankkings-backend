@@ -23,7 +23,16 @@ public class SessionGatewayFilter implements GlobalFilter, Ordered {
     private final String identityUrl;
     private final String internalKey;
     private final String allowedOrigins;
-    public record Principal(String id,String username,String displayName,String avatarUrl,String accountType,boolean isVerified,String role) {}
+    public record Principal(
+            String id,
+            String username,
+            String displayName,
+            String avatarUrl,
+            String accountType,
+            boolean isVerified,
+            String role,
+            List<String> favoriteUserIds
+    ) {}
     @Autowired
     public SessionGatewayFilter(
             @Value("${rankkings.identity-url:http://localhost:8081}") String identityUrl,
@@ -45,6 +54,7 @@ public class SessionGatewayFilter implements GlobalFilter, Ordered {
         String token = tokenFrom(exchange.getRequest());
         ServerHttpRequest clean=exchange.getRequest().mutate().headers(h->{
             h.remove("X-User-Id");h.remove("X-Username");h.remove("X-User-Role");h.remove("X-Internal-Key");
+            h.remove("X-Favorite-User-Ids");
             h.remove("Authorization");
             if(!internalKey.isBlank())h.set("X-Internal-Key",internalKey);
         }).build();
@@ -81,6 +91,9 @@ public class SessionGatewayFilter implements GlobalFilter, Ordered {
                         h.set("X-User-Id", principal.id());
                         h.set("X-Username", principal.username());
                         if (principal.role() != null) h.set("X-User-Role", principal.role());
+                        if (principal.favoriteUserIds() != null && !principal.favoriteUserIds().isEmpty()) {
+                            h.set("X-Favorite-User-Ids", String.join(",", principal.favoriteUserIds()));
+                        }
                     }).build();
                     return chain.filter(exchange.mutate().request(authenticated).build());
                 });

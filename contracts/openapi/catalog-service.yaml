@@ -93,6 +93,137 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
+  /items/{itemId}/ownership-claims:
+    post:
+      tags: [Items]
+      operationId: submitOwnershipClaim
+      summary: Reclamar la titularidad de una obra
+      description: >-
+        La solicitud queda pendiente de revisión administrativa. Enviar una solicitud no
+        concede derechos ni activa monetización. La evidencia adicional se coordina por correo.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ItemId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OwnershipClaimInput"
+      responses:
+        "201":
+          description: Solicitud registrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnershipClaim"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Ya existe una solicitud activa de esta cuenta.
+  /users/me/ownership-claims:
+    get:
+      tags: [Items]
+      operationId: getMyOwnershipClaims
+      summary: Consultar las solicitudes de titularidad propias
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Solicitudes enviadas por la cuenta autenticada.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OwnershipClaim"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /admin/ownership-claims:
+    get:
+      tags: [Items]
+      operationId: getPendingOwnershipClaims
+      summary: Consultar solicitudes de titularidad pendientes
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Solicitudes visibles solo para administradores.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/OwnershipClaim"
+        "403":
+          description: Se requiere rol administrador.
+  /admin/ownership-claims/{claimId}/approve:
+    post:
+      tags: [Items]
+      operationId: approveOwnershipClaim
+      summary: Aprobar titularidad y asignar atribución
+      description: La cuenta reclamante debe estar verificada; una disputa congela la atribución hasta su resolución.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Solicitud aprobada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnershipClaim"
+        "403":
+          description: Se requiere rol administrador.
+        "409":
+          description: La cuenta titular no está verificada o la solicitud ya fue revisada.
+  /admin/ownership-claims/{claimId}/reject:
+    post:
+      tags: [Items]
+      operationId: rejectOwnershipClaim
+      summary: Rechazar solicitud de titularidad
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - name: claimId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 1000
+      responses:
+        "200":
+          description: Solicitud rechazada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OwnershipClaim"
+        "403":
+          description: Se requiere rol administrador.
   /internal/items:
     post:
       tags: [Items]
@@ -199,6 +330,12 @@ components:
         type: string
         minLength: 1
   responses:
+    Unauthorized:
+      description: Se requiere una sesión autenticada.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
     NotFound:
       description: Obra o colección no encontrada.
       content:
@@ -214,7 +351,7 @@ components:
   schemas:
     CategoryId:
       type: string
-      enum: [music, podcasts, books, movies, concerts, videogames, art, boardgames]
+      enum: [music, podcasts, books, movies, series, concerts, videogames, art, boardgames]
     VerificationStatus:
       type: string
       enum: [verified, partial, unverified]
@@ -292,7 +429,7 @@ components:
           additionalProperties:
             type: string
           description: >-
-            Opcional al crear la obra; si se envía, music/podcasts/books/movies requieren format;
+            Opcional al crear la obra; si se envía, music/podcasts/books/movies/series requieren format;
             concerts requiere eventDate, venue y city; videogames requiere platform;
             art requiere medium; boardgames requiere minPlayers, maxPlayers y playingTimeMinutes.
         externalLinks:
@@ -302,6 +439,76 @@ components:
         postId:
           type: string
           description: ID de la publicación creada por el servicio social.
+        ownershipType:
+          type: string
+          enum: [creator, representative]
+          description: Si se declara titularidad, crea una solicitud pendiente de revisión.
+        contactEmail:
+          type: string
+          format: email
+          maxLength: 254
+        officialLink:
+          type: string
+          format: uri
+          description: Enlace opcional HTTPS al sitio oficial del titular.
+        ownershipExplanation:
+          type: string
+          maxLength: 2000
+          description: Declaración de relación con la obra; documentación privada se gestiona por correo.
+    OwnershipClaimInput:
+      type: object
+      additionalProperties: false
+      required: [ownershipType, contactEmail, explanation]
+      properties:
+        ownershipType:
+          type: string
+          enum: [creator, representative]
+        contactEmail:
+          type: string
+          format: email
+          maxLength: 254
+        officialLink:
+          type: string
+          format: uri
+          description: Enlace HTTPS opcional al sitio oficial.
+        explanation:
+          type: string
+          minLength: 1
+          maxLength: 2000
+    OwnershipClaim:
+      type: object
+      required: [id, itemId, itemTitle, itemCategory, claimantId, ownershipType, contactEmail, explanation, status, requestedAt]
+      properties:
+        id:
+          type: string
+        itemId:
+          type: string
+        itemTitle:
+          type: string
+        itemCategory:
+          $ref: "#/components/schemas/CategoryId"
+        claimantId:
+          type: string
+        ownershipType:
+          type: string
+          enum: [creator, representative]
+        contactEmail:
+          type: string
+          format: email
+          description: Dato privado, devuelto solo al reclamante y a administración.
+        officialLink:
+          type: string
+          format: uri
+        explanation:
+          type: string
+        status:
+          type: string
+          enum: [pending, approved, rejected, superseded]
+        requestedAt:
+          type: string
+          format: date-time
+        reviewReason:
+          type: string
     CreatorInput:
       type: object
       additionalProperties: false
@@ -351,6 +558,8 @@ components:
         - details
         - verificationStatus
         - moderationStatus
+        - ownershipStatus
+        - monetizationEligible
         - postId
         - averageRating
         - ratingsCount
@@ -389,6 +598,12 @@ components:
           $ref: "#/components/schemas/VerificationStatus"
         moderationStatus:
           $ref: "#/components/schemas/ModerationStatus"
+        ownershipStatus:
+          type: string
+          enum: [unclaimed, pending, approved, disputed, rejected]
+        monetizationEligible:
+          type: boolean
+          description: True solo con titularidad aprobada, obra aprobada y titular verificado.
         postId:
           type: string
         averageRating:

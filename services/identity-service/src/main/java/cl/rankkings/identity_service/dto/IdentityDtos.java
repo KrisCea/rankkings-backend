@@ -4,6 +4,9 @@ import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.AssertTrue;
+
+import java.util.List;
 
 public final class IdentityDtos {
     private IdentityDtos() {}
@@ -13,7 +16,8 @@ public final class IdentityDtos {
             @NotBlank @Pattern(regexp = "[A-Za-z0-9_]{3,30}") String username,
             @NotBlank @Email String email,
             @NotBlank @Size(min = 10, max = 128) String password,
-            String captchaToken
+            String captchaToken,
+            @AssertTrue(message = "Debes aceptar los Términos y Condiciones") boolean termsAccepted
     ) {}
 
     public record LoginInput(@NotBlank @Email String email, @NotBlank String password) {}
@@ -24,6 +28,26 @@ public final class IdentityDtos {
             @NotBlank @Size(max = 1000) String explanation
     ) {}
     public record VerificationRejectionInput(@NotBlank @Size(max = 1000) String reason) {}
+    public record NotificationPreferences(boolean postsEnabled, boolean reviewsEnabled) {}
+    public record FavoriteActivityInput(
+            @NotBlank String actorId,
+            @NotBlank @Pattern(regexp = "post|review") String activityType,
+            @NotBlank String activityId,
+            @NotBlank String postId,
+            @NotBlank String itemId,
+            @NotBlank @Size(max = 500) String itemTitle
+    ) {}
+    public record NotificationItem(
+            String id,
+            String activityType,
+            UserSummary actor,
+            String postId,
+            String itemId,
+            String itemTitle,
+            String createdAt,
+            String readAt
+    ) {}
+    public record NotificationInbox(List<NotificationItem> notifications, long unreadCount) {}
     public record AdminAssignment(String username, String role, boolean changed) {}
     public record AdminVerificationRequest(
             String id, String username, String displayName, String accountType,
@@ -32,7 +56,7 @@ public final class IdentityDtos {
     public record VerificationDecision(String id, String username, String status) {}
     public record UserSummary(String id, String username, String displayName, String avatarUrl, String accountType, boolean isVerified) {}
     public record User(String id, String username, String displayName, String avatarUrl, String accountType, boolean isVerified, boolean isAuthenticated, String role, String verificationStatus, String verificationReviewReason) {}
-    public record Profile(String id, String username, String displayName, String avatarUrl, String accountType, boolean isVerified, String bio, long followersCount, long followingCount, long postsCount, boolean isFollowedByCurrentUser) {}
+    public record Profile(String id, String username, String displayName, String avatarUrl, String accountType, boolean isVerified, String bio, long followersCount, long followingCount, long postsCount, boolean isFollowedByCurrentUser, boolean isFavoritedByCurrentUser) {}
     public record Principal(
             String id,
             String username,
@@ -40,7 +64,8 @@ public final class IdentityDtos {
             String avatarUrl,
             String accountType,
             boolean isVerified,
-            String role
+            String role,
+            List<String> favoriteUserIds
     ) {}
     public record AuthenticatedUser(String token, User user) {}
 }

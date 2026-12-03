@@ -1,0 +1,3 @@
+ALTER TABLE accounts
+    ADD COLUMN terms_accepted_at TIMESTAMP WITH TIME ZONE,
+    ADD COLUMN terms_version VARCHAR(20) NOT NULL DEFAULT '1.0';

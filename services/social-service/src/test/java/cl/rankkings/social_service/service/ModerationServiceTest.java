@@ -65,6 +65,16 @@ class ModerationServiceTest {
     }
 
     @Test
+    void moderatorCanAccessContentModerationQueue() throws Exception {
+        identityServiceUser("moderator-1", "{\"role\":\"moderator\"}");
+        when(posts.findByModerationStatusOrderByCreatedAtDesc("pending")).thenReturn(List.of());
+
+        Map<String, Object> page = moderationService.queue("pending", "post", 25, null, "moderator-1");
+
+        assertTrue(((List<?>) page.get("items")).isEmpty());
+    }
+
+    @Test
     void returnsNestedDiscriminatedQueueItemsAndCursorPages() throws Exception {
         identityServiceUser("admin-1", "{\"role\":\"admin\"}");
         identityServiceUser("author-1", "{\"username\":\"author\"}");

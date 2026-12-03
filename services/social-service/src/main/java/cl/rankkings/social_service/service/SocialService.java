@@ -32,6 +32,9 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.node.ObjectNode;
 
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,16 +58,35 @@ public class SocialService {
     @Value("${rankkings.internal-key:}") private String internalKey;
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> feed(String viewerId) {
-        return posts.findAllByOrderByCreatedAtDesc().stream()
+    public List<Map<String, Object>> feed(String viewerId, Set<String> favoriteUserIds) {
+        List<FeedEntry> entries = new ArrayList<>();
+        posts.findAllByOrderByCreatedAtDesc().stream()
                 .filter(post -> canView(post, viewerId))
-                .limit(100).map(post -> present(post, viewerId)).toList();
+                .forEach(post -> entries.add(new FeedEntry(
+                        post.getAuthorId(), post.getCreatedAt(), present(post, viewerId))));
+        comments.findByKindAndModerationStatusAndDeletedAtIsNullOrderByCreatedAtDesc("review", "approved").stream()
+                .filter(review -> canView(review, viewerId))
+                .forEach(review -> posts.findById(review.getPostId())
+                        .filter(post -> canView(post, viewerId))
+                        .ifPresent(post -> entries.add(new FeedEntry(
+                                review.getAuthorId(),
+                                review.getCreatedAt(),
+                                presentReviewFeed(review, post, viewerId)
+                        ))));
+        return entries.stream()
+                .sorted(Comparator.comparing((FeedEntry entry) -> !favoriteUserIds.contains(entry.authorId()))
+                        .thenComparing(FeedEntry::createdAt, Comparator.reverseOrder()))
+                .limit(100)
+                .map(FeedEntry::content)
+                .toList();
     }
 
     @Transactional(readOnly = true)
-    public List<Map<String, Object>> featured(String viewerId) {
+    public List<Map<String, Object>> featured(String viewerId, Set<String> favoriteUserIds) {
         return posts.findAllByOrderByCreatedAtDesc().stream()
                 .filter(post -> canView(post, viewerId))
+                .sorted(Comparator.comparing((SocialPost post) -> !favoriteUserIds.contains(post.getAuthorId()))
+                        .thenComparing(SocialPost::getCreatedAt, Comparator.reverseOrder()))
                 .limit(12).map(post -> present(post, viewerId)).toList();
     }
 
@@ -183,6 +205,16 @@ public class SocialService {
         post.setCaption(input.caption() == null ? "" : input.caption().trim());
         post.setModerationStatus("approved");
         posts.saveAndFlush(post);
+        if ("item".equals(post.getKind())) {
+            String notificationPostId = postId;
+            String itemTitle = key(item, "title");
+            afterCommit(
+                    () -> identityClient.notifyFavoriteActivity(
+                            authorId, "post", notificationPostId, notificationPostId, itemId, itemTitle),
+                    "notificación de publicación",
+                    notificationPostId
+            );
+        }
         return present(post, viewerId);
     }
 
@@ -276,6 +308,7 @@ public class SocialService {
         review.setText(text);
         review.setAuthorScore(input.authorScore());
         review.setModerationStatus("approved");
+        String itemTitle = key(catalogClient.getItem(post.getItemId(), viewerId), "title");
         comments.save(review);
         if (input.authorScore() != null) {
             PostRating rating = ratings.findByPostIdAndUserId(postId, authorId).orElseGet(() -> {
@@ -289,6 +322,12 @@ public class SocialService {
             ratings.saveAndFlush(rating);
             syncCatalogRatings(post);
         }
+        afterCommit(
+                () -> identityClient.notifyFavoriteActivity(
+                        authorId, "review", review.getId(), postId, post.getItemId(), itemTitle),
+                "notificación de reseña",
+                review.getId()
+        );
         return presentComment(review, viewerId);
     }
 
@@ -516,6 +555,36 @@ public class SocialService {
         return result;
     }
 
+    private Map<String, Object> presentReviewFeed(PostComment review, SocialPost post, String viewerId) {
+        JsonNode item = catalogClient.getItem(post.getItemId(), viewerId);
+        JsonNode author = identityClient.getUser(review.getAuthorId());
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", review.getId());
+        result.put("kind", "review");
+        result.put("parentPostId", post.getId());
+        result.put("category", key(item, "category"));
+        result.put("author", publicAuthor(author));
+        result.put("caption", review.getText());
+        result.put("media", List.of());
+        result.put("rankableItem", item);
+        Map<String, Object> reviewDetails = new LinkedHashMap<>();
+        reviewDetails.put("authorScore", review.getAuthorScore());
+        reviewDetails.put("likesCount", likes.countByCommentId(review.getId()));
+        reviewDetails.put("likedByCurrentUser", viewerId != null
+                && likes.findByCommentIdAndUserId(review.getId(), viewerId).isPresent());
+        result.put("review", reviewDetails);
+        result.put("votesCount", 0);
+        result.put("votedByCurrentUser", false);
+        result.put("averageRating", 0.0);
+        result.put("ratingsCount", 0);
+        result.put("commentsCount", 0);
+        result.put("sharesCount", 0);
+        result.put("moderationStatus", review.getModerationStatus());
+        result.put("createdAt", review.getCreatedAt().toString());
+        result.put("isReelEligible", false);
+        return result;
+    }
+
     private Object publicAuthor(JsonNode author) {
         return Map.of(
                 "id", key(author, "id"),
@@ -568,8 +637,11 @@ public class SocialService {
     }
 
     private boolean isAdmin(String viewerId) {
-        return viewerId != null && !viewerId.isBlank()
-                && "admin".equals(key(identityClient.getUser(viewerId), "role"));
+        if (viewerId == null || viewerId.isBlank()) {
+            return false;
+        }
+        String role = key(identityClient.getUser(viewerId), "role");
+        return "admin".equals(role) || "moderator".equals(role);
     }
 
     private void requireItemPost(SocialPost post) {
@@ -599,7 +671,7 @@ public class SocialService {
             try {
                 action.run();
             } catch (RuntimeException exception) {
-                log.error("No se pudo eliminar el recurso asociado {} {}", resource, resourceId, exception);
+                log.error("No se pudo completar la acción posterior al commit para {} {}", resource, resourceId, exception);
             }
         };
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
@@ -618,8 +690,11 @@ public class SocialService {
         if (userId == null || userId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Inicia sesión");
         }
+
         return userId;
     }
+
+    private record FeedEntry(String authorId, Instant createdAt, Map<String, Object> content) {}
 
     private void validateKind(String kind) {
         if (!"item".equals(kind) && !"review".equals(kind)) {

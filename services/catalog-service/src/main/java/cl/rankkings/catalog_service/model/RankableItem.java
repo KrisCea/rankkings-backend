@@ -77,6 +77,18 @@ public class RankableItem {
     @Column(columnDefinition = "TEXT")
     private String moderationReason;
 
+    @Column(
+            name = "ownership_status",
+            nullable = false,
+            length = 20,
+            columnDefinition = "varchar(20) default 'unclaimed'"
+    )
+    @Builder.Default
+    private String ownershipStatus = "unclaimed";
+
+    @Column(name = "monetization_owner_id")
+    private String monetizationOwnerId;
+
     @Column(nullable = false)
     private String postId;
 

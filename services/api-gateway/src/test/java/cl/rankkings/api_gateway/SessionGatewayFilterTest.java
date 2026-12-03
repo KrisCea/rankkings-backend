@@ -32,7 +32,8 @@ class SessionGatewayFilterTest {
               "avatarUrl": null,
               "accountType": "user",
               "isVerified": false,
-              "role": "user"
+              "role": "user",
+              "favoriteUserIds": ["favorite-1", "favorite-2"]
             }
             """;
 
@@ -58,6 +59,8 @@ class SessionGatewayFilterTest {
         AtomicReference<ServerHttpRequest> firstDownstreamRequest = new AtomicReference<>();
         filter.filter(requestWithToken(), capture(firstDownstreamRequest)).block();
         assertEquals("account-42", firstDownstreamRequest.get().getHeaders().getFirst("X-User-Id"));
+        assertEquals("favorite-1,favorite-2",
+                firstDownstreamRequest.get().getHeaders().getFirst("X-Favorite-User-Ids"));
         assertNull(firstDownstreamRequest.get().getHeaders().getFirst("Authorization"));
         assertEquals(INTERNAL_KEY, firstDownstreamRequest.get().getHeaders().getFirst("X-Internal-Key"));
 
@@ -66,6 +69,7 @@ class SessionGatewayFilterTest {
         filter.filter(requestWithToken(), capture(revokedDownstreamRequest)).block();
         assertNull(revokedDownstreamRequest.get().getHeaders().getFirst("X-User-Id"));
         assertNull(revokedDownstreamRequest.get().getHeaders().getFirst("X-User-Role"));
+        assertNull(revokedDownstreamRequest.get().getHeaders().getFirst("X-Favorite-User-Ids"));
         assertNull(revokedDownstreamRequest.get().getHeaders().getFirst("Authorization"));
         assertEquals(2, introspectionCalls.get());
     }
@@ -94,6 +98,7 @@ class SessionGatewayFilterTest {
                 .header("Authorization", "Bearer " + TOKEN)
                 .header("X-User-Id", "untrusted-client-id")
                 .header("X-User-Role", "admin")
+                .header("X-Favorite-User-Ids", "forged-favorite")
                 .build());
     }
 

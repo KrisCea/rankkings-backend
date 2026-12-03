@@ -11,8 +11,10 @@ import cl.rankkings.identity_service.dto.IdentityDtos.VerificationDecision;
 import cl.rankkings.identity_service.dto.IdentityDtos.VerificationRejectionInput;
 import cl.rankkings.identity_service.dto.IdentityDtos.VerificationRequestInput;
 import cl.rankkings.identity_service.model.Account;
+import cl.rankkings.identity_service.model.FavoriteRelation;
 import cl.rankkings.identity_service.model.FollowRelation;
 import cl.rankkings.identity_service.repository.AccountRepository;
+import cl.rankkings.identity_service.repository.FavoriteRepository;
 import cl.rankkings.identity_service.repository.FollowRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -31,6 +33,7 @@ import java.util.UUID;
 public class UserService {
     private final AccountRepository accounts;
     private final FollowRepository follows;
+    private final FavoriteRepository favorites;
     private final SessionService sessions;
     private final SocialPostsClient socialPostsClient;
 
@@ -78,6 +81,28 @@ public class UserService {
     }
 
     @Transactional
+    public Profile toggleFavorite(String username, String cookie) {
+        Account current = sessions.requireAccount(cookie);
+        Account target = findByUsername(username);
+        if (current.getId().equals(target.getId())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No puedes agregarte a favoritos");
+        }
+
+        favorites.findByUserIdAndFavoriteUserId(current.getId(), target.getId())
+                .ifPresentOrElse(
+                        favorites::delete,
+                        () -> {
+                            FavoriteRelation relation = new FavoriteRelation();
+                            relation.setId(UUID.randomUUID().toString());
+                            relation.setUserId(current.getId());
+                            relation.setFavoriteUserId(target.getId());
+                            favorites.save(relation);
+                        }
+                );
+        return toProfile(target, current);
+    }
+
+    @Transactional
     public AdminAssignment promoteToAdmin(String email, String viewerId) {
         requireAdministrator(viewerId);
         Account target = accounts.findByEmailIgnoreCase(email.trim())
@@ -89,6 +114,23 @@ public class UserService {
         boolean changed = !"admin".equals(target.getRole());
         if (changed) {
             target.setRole("admin");
+            accounts.save(target);
+        }
+        return new AdminAssignment(target.getUsername(), target.getRole(), changed);
+    }
+
+    @Transactional
+    public AdminAssignment promoteToModerator(String email, String viewerId) {
+        requireAdministrator(viewerId);
+        Account target = accounts.findByEmailIgnoreCase(email.trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cuenta no encontrada"));
+        if (!target.isEmailVerified()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cuenta debe verificar su correo antes de ser moderadora");
+        }
+
+        boolean changed = !"moderator".equals(target.getRole()) && !"admin".equals(target.getRole());
+        if (changed) {
+            target.setRole("moderator");
             accounts.save(target);
         }
         return new AdminAssignment(target.getUsername(), target.getRole(), changed);
@@ -161,13 +203,16 @@ public class UserService {
     @Transactional(readOnly = true)
     public Principal introspect(String key, String cookie) {
         sessions.requireInternal(key);
-        return toPrincipal(sessions.requireAccount(cookie));
+        Account account = sessions.requireAccount(cookie);
+        return toPrincipal(account, favorites.findByUserId(account.getId()).stream()
+                .map(FavoriteRelation::getFavoriteUserId)
+                .toList());
     }
 
     @Transactional(readOnly = true)
     public Principal internalByUsername(String key, String username) {
         sessions.requireInternal(key);
-        return toPrincipal(findByUsername(username));
+        return toPrincipal(findByUsername(username), List.of());
     }
 
     @Transactional(readOnly = true)
@@ -175,7 +220,7 @@ public class UserService {
         sessions.requireInternal(key);
         Account account = accounts.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
-        return toPrincipal(account);
+        return toPrincipal(account, List.of());
     }
 
     private Account findByUsername(String username) {
@@ -232,7 +277,8 @@ public class UserService {
                 follows.countByFollowedId(account.getId()),
                 follows.countByFollowerId(account.getId()),
                 socialPostsClient.countByAuthor(account.getId()),
-                viewer != null && follows.existsByFollowerIdAndFollowedId(viewer.getId(), account.getId())
+                viewer != null && follows.existsByFollowerIdAndFollowedId(viewer.getId(), account.getId()),
+                viewer != null && favorites.existsByUserIdAndFavoriteUserId(viewer.getId(), account.getId())
         );
     }
 
@@ -247,9 +293,9 @@ public class UserService {
                 account.getAccountType(), isVerified(account));
     }
 
-    private Principal toPrincipal(Account account) {
+    private Principal toPrincipal(Account account, List<String> favoriteUserIds) {
         return new Principal(account.getId(), account.getUsername(), account.getDisplayName(), avatar(account),
-                account.getAccountType(), isVerified(account), account.getRole());
+                account.getAccountType(), isVerified(account), account.getRole(), favoriteUserIds);
     }
 
     private String avatar(Account account) {

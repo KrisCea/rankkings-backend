@@ -90,10 +90,14 @@ Usa los YAML en `contracts/openapi/` como referencia de esquemas y ejemplos, per
 ## Modelo de datos principal
 
 - **Identity**: `Account`, `EmailVerification`, `LoginSession`, `FollowRelation`.
-- **Catalog**: `RankableItem` y `SavedItem`. Un item puede tener `parentId`/`position` para relaciones jerárquicas, identificadores, detalles, creador, ratings y enlaces externos.
-- **Social**: `SocialPost`, `PostComment` (comentarios y reseñas), `PostVote`, `PostRating`, `PostShare`, `CommentLike`, `PostMedia`.
+- **Catalog**: `RankableItem`, `SavedItem` y `OwnershipClaim`. La atribución de ingresos solo queda habilitada con obra aprobada, titularidad aprobada por administración y cuenta titular verificada. Una reclamación competidora marca el item como disputado y congela la elegibilidad hasta su resolución. Los datos de contacto de reclamaciones son privados; evidencia adicional se coordina por correo.
+- **Social**: `SocialPost`, `PostComment` (comentarios y reseñas), `PostVote`, `PostRating`, `PostShare`, `CommentLike`, `PostMedia` y `ContentReport`. Los reportes pueden apuntar a publicaciones o cuentas; moderadores y administradores registran una resolución con nota.
 
 Los IDs de usuario se comparten entre servicios como referencias, no como relaciones JPA entre bases. Las métricas del catálogo derivadas de ratings y algunas referencias entre Catalog/Social se sincronizan mediante HTTP; no existe una transacción distribuida.
+
+La atribución es solo un estado de elegibilidad en esta iteración: no se calculan saldos ni se procesan suscripciones, anuncios o pagos.
+
+Una declaración de creador hecha por el uploader con cuenta verificada se aprueba automáticamente. Las reclamaciones sobre obras subidas por otras cuentas siguen pasando por revisión administrativa. Los reportes de contenido solo registran y documentan la revisión; no sancionan cuentas ni eliminan publicaciones automáticamente.
 
 ## Desarrollo local
 

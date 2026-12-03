@@ -4,6 +4,7 @@ import cl.rankkings.catalog_service.dto.CatalogDtos.CreateRankableItemInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.CreatorInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.ItemModerationUpdateInput;
 import cl.rankkings.catalog_service.repository.ItemRepository;
+import cl.rankkings.catalog_service.repository.OwnershipClaimRepository;
 import cl.rankkings.catalog_service.service.CatalogService;
 import org.springframework.transaction.annotation.Transactional;
 import org.junit.jupiter.api.Assertions;
@@ -22,6 +23,9 @@ class CatalogServiceApplicationTests {
 
 	@Autowired
 	private CatalogService catalogService;
+
+	@Autowired
+	private OwnershipClaimRepository ownershipClaimRepository;
 
 	@Test
 	void contextLoads() {
@@ -72,6 +76,60 @@ class CatalogServiceApplicationTests {
 		Assertions.assertEquals(java.util.List.of(), item.externalLinks());
 		Assertions.assertEquals("unverified", item.verificationStatus());
 		Assertions.assertEquals("pending", itemRepository.findById(item.id()).orElseThrow().getModerationStatus());
+		Assertions.assertEquals("unclaimed", item.ownershipStatus());
+		Assertions.assertFalse(item.monetizationEligible());
+	}
+
+	@Test
+	@Transactional
+	void createsOwnershipDeclarationAsPendingAndNotMonetizable() {
+		var item = catalogService.createItem(new CreateRankableItemInput(
+				"books",
+				"Claimed book",
+				null,
+				new CreatorInput(null, "Author", null, null, null),
+				null,
+				null,
+				Map.of(),
+				Map.of("format", "novel"),
+				null,
+				"user-1",
+				true,
+				"post-ownership",
+				"representative",
+				"rights@example.com",
+				"https://publisher.example/rights",
+				"Authorized representative of the publisher."
+		));
+
+		Assertions.assertEquals("pending", item.ownershipStatus());
+		Assertions.assertFalse(item.monetizationEligible());
+		var claim = ownershipClaimRepository.findByClaimantIdOrderByRequestedAtDesc("user-1").getFirst();
+		Assertions.assertEquals(item.id(), claim.getItemId());
+		Assertions.assertEquals("pending", claim.getStatus());
+		Assertions.assertEquals("representative", claim.getOwnershipType());
+	}
+
+	@Test
+	@Transactional
+	void createsSeriesItemsInTheCatalog() {
+		var item = catalogService.createItem(new CreateRankableItemInput(
+				"series",
+				"Example Series",
+				null,
+				new CreatorInput(null, "Studio", null, null, null),
+				null,
+				null,
+				Map.of("imdbId", "tt1234567"),
+				Map.of("format", "tv-series"),
+				null,
+				"user-1",
+				false,
+				"post-series"
+		));
+
+		Assertions.assertEquals("series", item.category());
+		Assertions.assertEquals("Example Series", item.title());
 	}
 
 	@Test

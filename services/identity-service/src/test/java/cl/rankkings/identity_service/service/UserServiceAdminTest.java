@@ -3,6 +3,7 @@ package cl.rankkings.identity_service.service;
 import cl.rankkings.identity_service.client.SocialPostsClient;
 import cl.rankkings.identity_service.model.Account;
 import cl.rankkings.identity_service.repository.AccountRepository;
+import cl.rankkings.identity_service.repository.FavoriteRepository;
 import cl.rankkings.identity_service.repository.FollowRepository;
 import cl.rankkings.identity_service.dto.IdentityDtos.VerificationRequestInput;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,16 +24,21 @@ import static org.mockito.Mockito.when;
 
 class UserServiceAdminTest {
     private AccountRepository accounts;
+    private FollowRepository follows;
+    private FavoriteRepository favorites;
     private SessionService sessions;
     private UserService userService;
 
     @BeforeEach
     void setUp() {
         accounts = mock(AccountRepository.class);
+        follows = mock(FollowRepository.class);
+        favorites = mock(FavoriteRepository.class);
         sessions = mock(SessionService.class);
         userService = new UserService(
                 accounts,
-                mock(FollowRepository.class),
+                follows,
+                favorites,
                 sessions,
                 mock(SocialPostsClient.class)
         );
@@ -52,6 +58,22 @@ class UserServiceAdminTest {
         assertTrue(result.changed());
         assertEquals("person", result.username());
         assertEquals("admin", result.role());
+        verify(accounts).save(target);
+    }
+
+    @Test
+    void administratorCanPromoteVerifiedAccountToModerator() {
+        Account administrator = account("admin-1", "admin", true);
+        Account target = account("user-1", "user", true);
+        when(accounts.findById("admin-1")).thenReturn(Optional.of(administrator));
+        when(accounts.findByEmailIgnoreCase("person@example.com")).thenReturn(Optional.of(target));
+        when(accounts.save(target)).thenReturn(target);
+
+        var result = userService.promoteToModerator("person@example.com", "admin-1");
+
+        assertEquals("moderator", target.getRole());
+        assertTrue(result.changed());
+        assertEquals("moderator", result.role());
         verify(accounts).save(target);
     }
 
@@ -100,6 +122,24 @@ class UserServiceAdminTest {
         assertFalse(result.isVerified());
         assertTrue(account.isEmailVerified());
         verify(accounts).save(account);
+    }
+
+    @Test
+    void favoritingAUserIsSeparateFromFollowingThem() {
+        Account current = account("viewer-1", "user", true);
+        Account target = account("target-1", "user", true);
+        target.setUsername("creator");
+        when(sessions.requireAccount("session-token")).thenReturn(current);
+        when(accounts.findByUsernameIgnoreCase("creator")).thenReturn(Optional.of(target));
+        when(favorites.findByUserIdAndFavoriteUserId("viewer-1", "target-1")).thenReturn(Optional.empty());
+        when(favorites.existsByUserIdAndFavoriteUserId("viewer-1", "target-1")).thenReturn(true);
+
+        var profile = userService.toggleFavorite("creator", "session-token");
+
+        assertTrue(profile.isFavoritedByCurrentUser());
+        assertFalse(profile.isFollowedByCurrentUser());
+        verify(favorites).save(org.mockito.ArgumentMatchers.any());
+        verify(follows, never()).save(org.mockito.ArgumentMatchers.any());
     }
 
     @Test

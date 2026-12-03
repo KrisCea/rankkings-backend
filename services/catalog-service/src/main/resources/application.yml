@@ -33,6 +33,7 @@ spring:
 
 rankkings:
   internal-key: ${INTERNAL_SERVICE_KEY:}
+  identity-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
   seed-catalog: ${SEED_CATALOG:true}
 
 ---

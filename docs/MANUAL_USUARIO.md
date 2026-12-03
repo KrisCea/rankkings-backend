@@ -45,6 +45,22 @@ Solo los Rankable Items nuevos de cuentas sin insignia quedan pendientes para re
 
 Las cuentas con rol `admin` pueden abrir **Moderación** desde el menú del perfil para revisar Rankable Items y los registros antiguos que ya estuvieran pendientes.
 
+## Titularidad y monetización
+
+Se pueden subir Rankable Items aunque quien los sube no sea su creador o titular. Subir una obra no concede derechos y no atribuye ingresos a quien la subió.
+
+Al crear una obra, el uploader puede declarar que es su creador/titular o representante autorizado. Si el uploader tiene la cuenta verificada y declara ser el creador, la titularidad de esa obra se aprueba automáticamente. Las declaraciones de representación y las reclamaciones de titulares de obras ya publicadas siguen pendientes hasta que administración las revise. La reclamación incluye correo de contacto, explicación y enlace oficial opcional; evidencia adicional se coordina por correo.
+
+Solo se habilita la atribución de ingresos cuando la titularidad y el Rankable Item están aprobados y la cuenta titular está verificada. Si aparece una reclamación competidora, la atribución de esa obra se congela hasta que administración la resuelva. Las solicitudes se revisan en **Gestión de usuarios → Solicitudes de titularidad**.
+
+La aplicación registra elegibilidad y titularidad, pero todavía no procesa pagos, suscripciones cobradas ni anuncios.
+
+## Reportar publicaciones y cuentas
+
+Desde una publicación o el perfil de otra cuenta, una persona con sesión iniciada puede enviar un reporte y elegir un motivo, con detalles opcionales. No se puede reportar la propia cuenta o publicación ni enviar varios reportes pendientes del mismo objetivo.
+
+Moderadores y administradores revisan los casos en **Reportes**. Pueden registrar que un reporte fue revisado o descartarlo, dejando una nota interna. El reporte no aplica automáticamente sanciones ni elimina contenido.
+
 Para dar el rol `admin` a otra cuenta, abre **Gestión de usuarios** desde el mismo menú e ingresa el correo de una cuenta registrada y con el correo confirmado. La cuenta promovida debe iniciar sesión o recargar la aplicación para ver las opciones de administración.
 
 ## Solución de problemas

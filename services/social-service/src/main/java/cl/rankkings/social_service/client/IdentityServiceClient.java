@@ -14,6 +14,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 
 @Component
 public class IdentityServiceClient {
@@ -32,6 +33,48 @@ public class IdentityServiceClient {
 
     public JsonNode findUserByUsername(String username) {
         return get("/internal/usernames/" + encode(username));
+    }
+
+    public void notifyFavoriteActivity(
+            String actorId,
+            String activityType,
+            String activityId,
+            String postId,
+            String itemId,
+            String itemTitle
+    ) {
+        Map<String, String> payload = Map.of(
+                "actorId", actorId,
+                "activityType", activityType,
+                "activityId", activityId,
+                "postId", postId,
+                "itemId", itemId,
+                "itemTitle", itemTitle
+        );
+        HttpRequest request;
+        try {
+            request = HttpRequest.newBuilder(URI.create(identityUrl + "/internal/notifications/favorite-activity"))
+                    .timeout(Duration.ofSeconds(3))
+                    .header("X-Internal-Key", internalKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
+                    .build();
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo preparar la notificación de favoritos", exception);
+        }
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity rechazó la notificación de favoritos");
+            }
+        } catch (ResponseStatusException exception) {
+            throw exception;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Notificación de favoritos interrumpida");
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity no está disponible para notificaciones");
+        }
     }
 
     private JsonNode get(String path) {

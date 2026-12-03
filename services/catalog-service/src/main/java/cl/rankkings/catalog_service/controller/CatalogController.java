@@ -5,6 +5,9 @@ import cl.rankkings.catalog_service.dto.CatalogDtos.CreateRankableItemInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.RatingStatsUpdateInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.ItemCoverUpdateInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.ItemModerationUpdateInput;
+import cl.rankkings.catalog_service.dto.CatalogDtos.OwnershipClaimDecisionInput;
+import cl.rankkings.catalog_service.dto.CatalogDtos.OwnershipClaimDto;
+import cl.rankkings.catalog_service.dto.CatalogDtos.OwnershipClaimInput;
 import cl.rankkings.catalog_service.dto.CatalogDtos.SavedItemDto;
 import cl.rankkings.catalog_service.service.CatalogService;
 import jakarta.validation.Valid;
@@ -46,6 +49,47 @@ public class CatalogController {
             @RequestHeader(value = "X-User-Id", required = false) String currentUserId,
             @RequestHeader(value = "X-User-Role", required = false) String currentUserRole) {
         return ResponseEntity.ok(catalogService.getChildren(itemId, currentUserId, currentUserRole));
+    }
+
+    @PostMapping("/items/{itemId}/ownership-claims")
+    public ResponseEntity<OwnershipClaimDto> submitOwnershipClaim(
+            @PathVariable String itemId,
+            @Valid @RequestBody OwnershipClaimInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String currentUserId) {
+        requireUser(currentUserId);
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(catalogService.submitOwnershipClaim(itemId, input, currentUserId));
+    }
+
+    @GetMapping("/users/me/ownership-claims")
+    public ResponseEntity<List<OwnershipClaimDto>> myOwnershipClaims(
+            @RequestHeader(value = "X-User-Id", required = false) String currentUserId) {
+        requireUser(currentUserId);
+        return ResponseEntity.ok(catalogService.myOwnershipClaims(currentUserId));
+    }
+
+    @GetMapping("/admin/ownership-claims")
+    public ResponseEntity<List<OwnershipClaimDto>> pendingOwnershipClaims(
+            @RequestHeader(value = "X-User-Role", required = false) String currentUserRole) {
+        return ResponseEntity.ok(catalogService.pendingOwnershipClaims(currentUserRole));
+    }
+
+    @PostMapping("/admin/ownership-claims/{claimId}/approve")
+    public ResponseEntity<OwnershipClaimDto> approveOwnershipClaim(
+            @PathVariable String claimId,
+            @RequestHeader(value = "X-User-Id", required = false) String currentUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String currentUserRole) {
+        return ResponseEntity.ok(catalogService.approveOwnershipClaim(claimId, currentUserId, currentUserRole));
+    }
+
+    @PostMapping("/admin/ownership-claims/{claimId}/reject")
+    public ResponseEntity<OwnershipClaimDto> rejectOwnershipClaim(
+            @PathVariable String claimId,
+            @Valid @RequestBody OwnershipClaimDecisionInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String currentUserId,
+            @RequestHeader(value = "X-User-Role", required = false) String currentUserRole) {
+        return ResponseEntity.ok(catalogService.rejectOwnershipClaim(
+                claimId, input.reason(), currentUserId, currentUserRole));
     }
 
     @PostMapping("/internal/items")

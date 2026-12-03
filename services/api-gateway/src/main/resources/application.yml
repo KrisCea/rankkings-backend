@@ -33,10 +33,22 @@ spring:
                 - Path=/api/v1/users/me/saved
               filters:
                 - StripPrefix=2
+            - id: catalog-v1-user-ownership-claims
+              uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/users/me/ownership-claims
+              filters:
+                - StripPrefix=2
             - id: identity-v1-auth
               uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
               predicates:
                 - Path=/api/v1/auth/**
+              filters:
+                - StripPrefix=2
+            - id: identity-v1-admin-users
+              uri: ${IDENTITY_SERVICE_URL:http://localhost:8081}
+              predicates:
+                - Path=/api/v1/admin/users/**
               filters:
                 - StripPrefix=2
             - id: identity-v1-users
@@ -69,6 +81,24 @@ spring:
                 - Path=/api/v1/admin/moderation/**
               filters:
                 - StripPrefix=2
+            - id: social-v1-admin-reports
+              uri: ${SOCIAL_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/admin/reports,/api/v1/admin/reports/**
+              filters:
+                - StripPrefix=2
+            - id: social-v1-reports
+              uri: ${SOCIAL_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/v1/reports/**
+              filters:
+                - StripPrefix=2
+            - id: catalog-v1-admin-ownership-claims
+              uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/v1/admin/ownership-claims/**
+              filters:
+                - StripPrefix=2
             - id: social-v1-posts
               uri: ${SOCIAL_SERVICE_URL:http://localhost:8083}
               predicates:
@@ -85,6 +115,12 @@ spring:
               uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
               predicates:
                 - Path=/api/users/me/saved
+              filters:
+                - StripPrefix=1
+            - id: catalog-user-ownership-claims
+              uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/users/me/ownership-claims
               filters:
                 - StripPrefix=1
             - id: social-user-posts
@@ -123,6 +159,24 @@ spring:
                 - Path=/api/admin/moderation/**
               filters:
                 - StripPrefix=1
+            - id: social-admin-reports
+              uri: ${SOCIAL_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/admin/reports,/api/admin/reports/**
+              filters:
+                - StripPrefix=1
+            - id: social-reports
+              uri: ${SOCIAL_SERVICE_URL:http://localhost:8083}
+              predicates:
+                - Path=/api/reports/**
+              filters:
+                - StripPrefix=1
+            - id: catalog-admin-ownership-claims
+              uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
+              predicates:
+                - Path=/api/admin/ownership-claims/**
+              filters:
+                - StripPrefix=1
             - id: catalog-items
               uri: ${CATALOG_SERVICE_URL:http://localhost:8082}
               predicates:
@@ -156,6 +210,7 @@ spring:
                   - Authorization
                   - Content-Type
                   - X-CSRF-TOKEN
+                  - X-XSRF-TOKEN
                   - X-Requested-With
                 allowCredentials: true
                 maxAge: 3600

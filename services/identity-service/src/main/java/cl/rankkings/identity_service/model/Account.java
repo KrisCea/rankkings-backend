@@ -24,5 +24,8 @@ public class Account {
     @Column(name="verification_reviewed_at") private Instant verificationReviewedAt;
     @Column(name="verification_reviewed_by") private String verificationReviewedBy;
     @Column(name="verification_review_reason",length=1000) private String verificationReviewReason;
+    @Column(name="terms_accepted_at") private Instant termsAcceptedAt;
+    @Column(name="terms_version",nullable=false,length=20,columnDefinition="varchar(20) default '1.0'")
+    private String termsVersion="1.0";
     @Column(nullable=false) private Instant createdAt=Instant.now();
 }

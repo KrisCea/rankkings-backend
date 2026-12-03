@@ -42,7 +42,7 @@ public class ModerationService {
 
     @Transactional(readOnly = true)
     public Map<String, Object> queue(String status, String type, int limit, String cursor, String viewerId) {
-        requireAdmin(viewerId);
+        requireModerator(viewerId);
         if (!STATUSES.contains(status)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado de moderación inválido");
         }
@@ -104,7 +104,7 @@ public class ModerationService {
             String reason,
             String moderatorId
     ) {
-        requireAdmin(moderatorId);
+        requireModerator(moderatorId);
         if (!TYPES.contains(type)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo de moderación inválido");
         }
@@ -321,12 +321,13 @@ public class ModerationService {
         }
     }
 
-    private void requireAdmin(String userId) {
+    private void requireModerator(String userId) {
         if (userId == null || userId.isBlank()) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Inicia sesión");
         }
-        if (!"admin".equals(identityClient.getUser(userId).path("role").asString(""))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere rol admin");
+        String role = identityClient.getUser(userId).path("role").asString("");
+        if (!"admin".equals(role) && !"moderator".equals(role)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere rol de moderador o administrador");
         }
     }
 

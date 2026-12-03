@@ -112,6 +112,10 @@ public class CatalogServiceClient {
         body.put("identifiers", input.identifiers());
         body.put("details", input.details());
         body.put("externalLinks", input.externalLinks());
+        body.put("ownershipType", input.ownershipType());
+        body.put("contactEmail", input.contactEmail());
+        body.put("officialLink", input.officialLink());
+        body.put("ownershipExplanation", input.ownershipExplanation());
         body.put("postId", postId);
         try {
             HttpRequest request = HttpRequest.newBuilder(URI.create(catalogUrl + "/internal/items"))
