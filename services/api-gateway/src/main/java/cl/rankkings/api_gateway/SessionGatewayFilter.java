@@ -81,7 +81,10 @@ public class SessionGatewayFilter implements GlobalFilter, Ordered {
                     }
 
                     Principal principal = result.get();
-                    if (isAdminRoute(clean.getURI().getPath()) && !"admin".equals(principal.role())) {
+                    if (isAdminRoute(clean.getURI().getPath())
+                            && !"admin".equals(principal.role())
+                            && !("moderator".equals(principal.role())
+                            && isModeratorRoute(clean.getURI().getPath()))) {
                         exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
                         return exchange.getResponse().setComplete();
                     }
@@ -131,5 +134,9 @@ public class SessionGatewayFilter implements GlobalFilter, Ordered {
 
     private boolean isAdminRoute(String path) {
         return path.contains("/admin/");
+    }
+
+    private boolean isModeratorRoute(String path) {
+        return path.endsWith("/admin/moderation") || path.contains("/admin/moderation/");
     }
 }

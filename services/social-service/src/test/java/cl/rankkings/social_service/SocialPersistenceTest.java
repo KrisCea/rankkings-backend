@@ -35,6 +35,7 @@ class SocialPersistenceTest {
         comments.saveAndFlush(review);
         assertEquals("review", comments.findById(review.getId()).orElseThrow().getKind());
         assertEquals(8.5, comments.findById(review.getId()).orElseThrow().getAuthorScore());
+        assertEquals("pending", comments.findById(review.getId()).orElseThrow().getAiAnalysisStatus());
         review.setDeletedAt(Instant.now());
         comments.saveAndFlush(review);
         assertTrue(comments.findByIdAndDeletedAtIsNull(review.getId()).isEmpty());

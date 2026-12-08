@@ -2,6 +2,8 @@ package cl.rankkings.social_service.service;
 
 import cl.rankkings.social_service.client.CatalogServiceClient;
 import cl.rankkings.social_service.client.IdentityServiceClient;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentAnalysisInput;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentReviewInput;
 import cl.rankkings.social_service.model.PostComment;
 import cl.rankkings.social_service.model.PostMedia;
 import cl.rankkings.social_service.model.PostRating;
@@ -10,6 +12,9 @@ import cl.rankkings.social_service.repository.CommentRepository;
 import cl.rankkings.social_service.repository.PostRepository;
 import cl.rankkings.social_service.repository.RatingRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +35,7 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class ModerationService {
-    private static final List<String> TYPES = List.of("item", "post", "review", "comment", "media");
+    private static final List<String> TYPES = List.of("item", "post", "review", "media");
     private static final List<String> STATUSES = List.of("pending", "approved", "rejected");
 
     private final PostRepository posts;
@@ -39,6 +44,104 @@ public class ModerationService {
     private final PostMediaService postMediaService;
     private final CatalogServiceClient catalogClient;
     private final IdentityServiceClient identityClient;
+    @Value("${rankkings.ai-service-key:}") private String aiServiceKey;
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> pendingAiComments(int limit, String key) {
+        requireInternal(key);
+        if (limit < 1 || limit > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "limit debe estar entre 1 y 100");
+        }
+        return comments.findByAiAnalysisStatusAndDeletedAtIsNullOrderByCreatedAtAsc(
+                        "pending", PageRequest.of(0, limit))
+                .stream()
+                .map(this::aiInputEntry)
+                .toList();
+    }
+
+    @Transactional
+    public Map<String, Object> recordAiCommentAnalysis(
+            String id,
+            AiCommentAnalysisInput input,
+            String key
+    ) {
+        requireInternal(key);
+        PostComment comment = comments.findByIdAndDeletedAtIsNullForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comentario no encontrado"));
+        if (!"pending".equals(comment.getAiAnalysisStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El comentario ya fue analizado");
+        }
+        boolean flagged = Boolean.TRUE.equals(input.flagged());
+        comment.setAiAnalysisStatus("completed");
+        comment.setAiFlagged(flagged);
+        comment.setAiConfidence(input.confidence());
+        comment.setAiReason(input.reason() == null || input.reason().isBlank() ? null : input.reason().trim());
+        comment.setAiModelVersion(input.modelVersion() == null ? null : input.modelVersion().trim());
+        comment.setAiAnalyzedAt(Instant.now());
+        comment.setAiReviewStatus(flagged ? "pending" : null);
+        comments.save(comment);
+        return Map.of(
+                "id", comment.getId(),
+                "analysisStatus", comment.getAiAnalysisStatus(),
+                "flagged", comment.isAiFlagged()
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> aiFlaggedComments(int page, int limit, String viewerId) {
+        requireModerator(viewerId);
+        if (page < 0 || limit < 1 || limit > 100) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "página o límite inválido");
+        }
+        Page<PostComment> results = comments
+                .findByAiFlaggedTrueAndAiReviewStatusAndDeletedAtIsNullOrderByAiAnalyzedAtDesc(
+                        "pending", PageRequest.of(page, limit));
+        Map<String, Object> pageInfo = new LinkedHashMap<>();
+        pageInfo.put("page", page);
+        pageInfo.put("limit", limit);
+        pageInfo.put("hasMore", results.hasNext());
+        return Map.of(
+                "items", results.getContent().stream().map(this::aiReviewEntry).toList(),
+                "page", pageInfo
+        );
+    }
+
+    @Transactional
+    public Map<String, Object> reviewAiFlaggedComment(
+            String id,
+            AiCommentReviewInput input,
+            String moderatorId
+    ) {
+        requireModerator(moderatorId);
+        if (!"confirmed".equals(input.decision()) && !"dismissed".equals(input.decision())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decisión de revisión IA inválida");
+        }
+        if ("confirmed".equals(input.decision()) && (input.reason() == null || input.reason().isBlank())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica el motivo de la infracción");
+        }
+        PostComment comment = comments.findByIdAndDeletedAtIsNullForUpdate(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comentario no encontrado"));
+        if (!comment.isAiFlagged() || !"pending".equals(comment.getAiReviewStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La alerta IA ya fue revisada");
+        }
+        Instant reviewedAt = Instant.now();
+        comment.setAiReviewStatus(input.decision());
+        comment.setAiReviewedAt(reviewedAt);
+        comment.setAiReviewedBy(moderatorId);
+        if ("confirmed".equals(input.decision())) {
+            comment.setModerationStatus("rejected");
+            comment.setModeratedAt(reviewedAt);
+            comment.setModeratedBy(moderatorId);
+            comment.setModerationReason(input.reason().trim());
+        }
+        comments.save(comment);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("id", comment.getId());
+        result.put("decision", input.decision());
+        result.put("moderationStatus", comment.getModerationStatus());
+        result.put("reviewedAt", reviewedAt.toString());
+        return result;
+    }
 
     @Transactional(readOnly = true)
     public Map<String, Object> queue(String status, String type, int limit, String cursor, String viewerId) {
@@ -65,10 +168,6 @@ public class ModerationService {
         if ("all".equals(type) || "review".equals(type)) {
             comments.findByKindAndModerationStatusAndDeletedAtIsNullOrderByCreatedAtDesc("review", status)
                     .forEach(comment -> entries.add(reviewEntry(comment)));
-        }
-        if ("all".equals(type) || "comment".equals(type)) {
-            comments.findByKindAndModerationStatusAndDeletedAtIsNullOrderByCreatedAtDesc("comment", status)
-                    .forEach(comment -> entries.add(commentEntry(comment)));
         }
         if ("all".equals(type) || "media".equals(type)) {
             postMediaService.moderationMedia(status).forEach(media -> entries.add(mediaEntry(media)));
@@ -119,7 +218,6 @@ public class ModerationService {
             case "item" -> moderateItem(id, moderatorId, status, decisionReason, moderatedAt);
             case "post" -> moderatePost(id, moderatorId, status, decisionReason, moderatedAt);
             case "review" -> moderateComment(id, "review", moderatorId, status, decisionReason, moderatedAt);
-            case "comment" -> moderateComment(id, "comment", moderatorId, status, decisionReason, moderatedAt);
             case "media" -> postMediaService.moderateMedia(id, moderatorId, status, decisionReason, moderatedAt);
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Tipo de moderación inválido");
         }
@@ -244,13 +342,43 @@ public class ModerationService {
                 comment.getAuthorId(), content);
     }
 
-    private Entry commentEntry(PostComment comment) {
+    private Map<String, Object> aiInputEntry(PostComment comment) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", comment.getId());
+        item.put("kind", comment.getKind());
+        item.put("text", comment.getText());
+        item.put("createdAt", comment.getCreatedAt().toString());
+        if (comment.getParentId() != null) {
+            item.put("parentId", comment.getParentId());
+        }
+        return item;
+    }
+
+    private Map<String, Object> aiReviewEntry(PostComment comment) {
         Map<String, Object> content = new LinkedHashMap<>();
         content.put("postId", comment.getPostId());
-        content.put("parentId", comment.getParentId());
         content.put("text", comment.getText());
-        return entry(comment.getId(), "comment", comment.getCreatedAt(), comment.getModerationStatus(),
-                comment.getAuthorId(), content);
+        content.put("kind", comment.getKind());
+        content.put("parentId", comment.getParentId());
+        if ("review".equals(comment.getKind())) {
+            content.put("itemId", postItemId(comment.getPostId()));
+            content.put("authorScore", comment.getAuthorScore());
+        }
+        Map<String, Object> item = entry(
+                comment.getId(),
+                "comment",
+                comment.getCreatedAt(),
+                comment.getModerationStatus(),
+                comment.getAuthorId(),
+                content
+        ).item();
+        Map<String, Object> ai = new LinkedHashMap<>();
+        ai.put("confidence", comment.getAiConfidence());
+        ai.put("reason", comment.getAiReason());
+        ai.put("modelVersion", comment.getAiModelVersion());
+        ai.put("analyzedAt", comment.getAiAnalyzedAt() == null ? null : comment.getAiAnalyzedAt().toString());
+        item.put("ai", ai);
+        return item;
     }
 
     private Entry mediaEntry(PostMedia media) {
@@ -328,6 +456,12 @@ public class ModerationService {
         String role = identityClient.getUser(userId).path("role").asString("");
         if (!"admin".equals(role) && !"moderator".equals(role)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Se requiere rol de moderador o administrador");
+        }
+    }
+
+    private void requireInternal(String key) {
+        if (aiServiceKey.isBlank() || !aiServiceKey.equals(key)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
     }
 

@@ -8,6 +8,9 @@ import cl.rankkings.social_service.dto.SocialDtos.ShareInput;
 import cl.rankkings.social_service.dto.SocialDtos.ExternalMediaInput;
 import cl.rankkings.social_service.dto.SocialDtos.ImageUploadInput;
 import cl.rankkings.social_service.dto.SocialDtos.ModerationRejectionInput;
+import cl.rankkings.social_service.dto.SocialDtos.ModerationDeletionInput;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentAnalysisInput;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentReviewInput;
 import cl.rankkings.social_service.dto.ReportDtos.CreateReportInput;
 import cl.rankkings.social_service.dto.ReportDtos.ReportQueueItem;
 import cl.rankkings.social_service.dto.ReportDtos.ReviewReportInput;
@@ -99,6 +102,41 @@ public class SocialController {
         return socialService.decideModeration(type, id, false, input.reason(), viewerId);
     }
 
+    @GetMapping("/admin/moderation/ai-comments")
+    public Map<String, Object> aiFlaggedComments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int limit,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return socialService.aiFlaggedComments(page, limit, viewerId);
+    }
+
+    @PostMapping("/admin/moderation/ai-comments/{id}/review")
+    public Map<String, Object> reviewAiFlaggedComment(
+            @PathVariable String id,
+            @Valid @RequestBody AiCommentReviewInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return socialService.reviewAiFlaggedComment(id, input, viewerId);
+    }
+
+    @GetMapping("/internal/ai/moderation/comments")
+    public List<Map<String, Object>> pendingAiComments(
+            @RequestParam(defaultValue = "25") int limit,
+            @RequestHeader(value = "X-Internal-Key", required = false) String key
+    ) {
+        return socialService.pendingAiComments(limit, key);
+    }
+
+    @PutMapping("/internal/ai/moderation/comments/{id}/analysis")
+    public Map<String, Object> recordAiCommentAnalysis(
+            @PathVariable String id,
+            @Valid @RequestBody AiCommentAnalysisInput input,
+            @RequestHeader(value = "X-Internal-Key", required = false) String key
+    ) {
+        return socialService.recordAiCommentAnalysis(id, input, key);
+    }
+
     @GetMapping("/admin/reports")
     public Map<String, Object> reportQueue(
             @RequestParam(defaultValue = "pending") String status,
@@ -127,6 +165,16 @@ public class SocialController {
         return reportService.reportPost(postId, input, viewerId);
     }
 
+    @PostMapping("/reports/comments/{commentId}")
+    @ResponseStatus(HttpStatus.CREATED)
+    public ReportQueueItem reportComment(
+            @PathVariable String commentId,
+            @Valid @RequestBody CreateReportInput input,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return reportService.reportComment(commentId, input, viewerId);
+    }
+
     @PostMapping("/reports/accounts/{accountId}")
     @ResponseStatus(HttpStatus.CREATED)
     public ReportQueueItem reportAccount(
@@ -149,9 +197,10 @@ public class SocialController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deletePost(
             @PathVariable String id,
+            @Valid @RequestBody(required = false) ModerationDeletionInput input,
             @RequestHeader(value = "X-User-Id", required = false) String viewerId
     ) {
-        socialService.deletePost(id, viewerId);
+        socialService.deletePost(id, viewerId, input == null ? null : input.reason());
     }
 
     @GetMapping("/posts/by-item/{itemId}")
@@ -203,9 +252,10 @@ public class SocialController {
     public void deleteReview(
             @PathVariable String postId,
             @PathVariable String reviewId,
+            @Valid @RequestBody(required = false) ModerationDeletionInput input,
             @RequestHeader(value = "X-User-Id", required = false) String viewerId
     ) {
-        socialService.deleteReview(postId, reviewId, viewerId);
+        socialService.deleteReview(postId, reviewId, viewerId, input == null ? null : input.reason());
     }
 
     @PostMapping("/posts/{id}/media/uploads")
@@ -301,6 +351,14 @@ public class SocialController {
         return socialService.comments(id, viewerId);
     }
 
+    @GetMapping("/posts/{id}/comments/ai-flagged")
+    public List<Map<String, Object>> aiFlaggedCommentsForPost(
+            @PathVariable String id,
+            @RequestHeader(value = "X-User-Id", required = false) String viewerId
+    ) {
+        return socialService.aiFlaggedCommentsForPost(id, viewerId);
+    }
+
     @PostMapping("/posts/{id}/comments")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> comment(
@@ -315,9 +373,10 @@ public class SocialController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void deleteComment(
             @PathVariable String id,
+            @Valid @RequestBody(required = false) ModerationDeletionInput input,
             @RequestHeader(value = "X-User-Id", required = false) String viewerId
     ) {
-        socialService.deleteComment(id, viewerId);
+        socialService.deleteComment(id, viewerId, input == null ? null : input.reason());
     }
 
     @PostMapping("/comments/{id}/like")

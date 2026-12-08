@@ -1,6 +1,7 @@
 package cl.rankkings.identity_service.service;
 
 import cl.rankkings.identity_service.dto.IdentityDtos.FavoriteActivityInput;
+import cl.rankkings.identity_service.dto.IdentityDtos.ModerationDeletionNoticeInput;
 import cl.rankkings.identity_service.model.Account;
 import cl.rankkings.identity_service.model.FavoriteRelation;
 import cl.rankkings.identity_service.model.NotificationPreference;
@@ -19,6 +20,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class NotificationServiceTest {
@@ -71,6 +73,25 @@ class NotificationServiceTest {
         assertTrue(result.postsEnabled());
         assertTrue(result.reviewsEnabled());
         verify(preferences).findById("reader-1");
+    }
+
+    @Test
+    void storesModerationDeletionReasonAndIgnoresDeliveryRetries() {
+        ModerationDeletionNoticeInput notice = new ModerationDeletionNoticeInput(
+                "author-1", "moderator-1", "comment", "comment-42", "Acoso o insultos");
+
+        service.notifyModerationDeletion(notice, "trusted-key");
+        when(notifications.existsByRecipientIdAndActivityTypeAndActivityId(
+                "author-1", "moderation-deletion", "comment:comment-42")).thenReturn(true);
+        service.notifyModerationDeletion(notice, "trusted-key");
+
+        var saved = org.mockito.ArgumentCaptor.forClass(
+                cl.rankkings.identity_service.model.UserNotification.class);
+        verify(notifications).save(saved.capture());
+        assertEquals("moderation-deletion", saved.getValue().getActivityType());
+        assertEquals("Acoso o insultos", saved.getValue().getModerationReason());
+        assertEquals("moderator-1", saved.getValue().getActorId());
+        verify(sessions, org.mockito.Mockito.times(2)).requireInternal("trusted-key");
     }
 
     private FavoriteRelation favorite(String userId) {

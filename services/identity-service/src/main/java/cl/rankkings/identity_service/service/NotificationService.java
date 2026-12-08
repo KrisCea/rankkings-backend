@@ -1,6 +1,7 @@
 package cl.rankkings.identity_service.service;
 
 import cl.rankkings.identity_service.dto.IdentityDtos.FavoriteActivityInput;
+import cl.rankkings.identity_service.dto.IdentityDtos.ModerationDeletionNoticeInput;
 import cl.rankkings.identity_service.dto.IdentityDtos.NotificationInbox;
 import cl.rankkings.identity_service.dto.IdentityDtos.NotificationItem;
 import cl.rankkings.identity_service.dto.IdentityDtos.NotificationPreferences;
@@ -90,6 +91,7 @@ public class NotificationService {
         if (relations.isEmpty()) {
             return;
         }
+
         for (FavoriteRelation relation : relations) {
             NotificationPreference preference = preferences.findById(relation.getUserId()).orElse(null);
             boolean enabled = preference == null
@@ -112,6 +114,25 @@ public class NotificationService {
         }
     }
 
+    @Transactional
+    public void notifyModerationDeletion(ModerationDeletionNoticeInput input, String key) {
+        sessions.requireInternal(key);
+        String activityId = input.contentType() + ":" + input.contentId();
+        if (notifications.existsByRecipientIdAndActivityTypeAndActivityId(
+                input.recipientId(), "moderation-deletion", activityId)) {
+            return;
+        }
+        UserNotification notification = new UserNotification();
+        notification.setId(UUID.randomUUID().toString());
+        notification.setRecipientId(input.recipientId());
+        notification.setActorId(input.moderatorId());
+        notification.setActivityType("moderation-deletion");
+        notification.setActivityId(activityId);
+        notification.setModerationReason(input.reason().trim());
+        notification.setCreatedAt(Instant.now());
+        notifications.save(notification);
+    }
+
     private NotificationItem present(UserNotification notification) {
         Account account = accounts.findById(notification.getActorId())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Autor de notificación no encontrado"));
@@ -132,6 +153,7 @@ public class NotificationService {
                 notification.getPostId(),
                 notification.getItemId(),
                 notification.getItemTitle(),
+                notification.getModerationReason(),
                 notification.getCreatedAt().toString(),
                 notification.getReadAt() == null ? null : notification.getReadAt().toString()
         );

@@ -30,6 +30,7 @@ El entorno local activa opciones de desarrollo para captcha y verificación de c
 - [Guía para desarrolladores](docs/DEVELOPER_GUIDE.md): arquitectura, funciones, código, configuración, seguridad, pruebas y límites conocidos.
 - [Manual de usuario](docs/MANUAL_USUARIO.md): uso de las funciones desde la interfaz.
 - [Preparación para AWS](docs/AWS_DEPLOYMENT_PREPARATION.md): contenedores, variables y recursos pendientes de despliegue.
+- [Integración de moderación IA](docs/AI_MODERATION_INTEGRATION.md): cola de comentarios y contrato para conectar el modelo NLP.
 - [Contratos OpenAPI](contracts/openapi/): esquemas de referencia de las APIs.
 
 ## Pruebas y compilación

@@ -151,10 +151,52 @@ class SocialServiceDeletionTest {
                 .thenReturn(new ObjectMapper().readTree("{\"role\":\"admin\"}"));
         when(likes.findByCommentId("comment-1")).thenReturn(List.of());
 
-        socialService.deleteComment("comment-1", "admin-user");
+        socialService.deleteComment("comment-1", "admin-user", "Acoso o insultos");
 
         assertNotNull(comment.getDeletedAt());
+        assertEquals("rejected", comment.getModerationStatus());
+        assertEquals("Acoso o insultos", comment.getModerationReason());
         verify(comments).save(comment);
+        verify(identityClient).notifyModerationDeletion(
+                "author", "admin-user", "comment", "comment-1", "Acoso o insultos");
+    }
+
+    @Test
+    void moderatorMustProvideAReasonToDeleteAnotherUsersComment() throws Exception {
+        PostComment comment = comment("comment-1", "post-1", "author", "comment");
+        when(comments.findById("comment-1")).thenReturn(Optional.of(comment));
+        when(identityClient.getUser("moderator-user"))
+                .thenReturn(new ObjectMapper().readTree("{\"role\":\"moderator\"}"));
+
+        ResponseStatusException error = assertThrows(ResponseStatusException.class,
+                () -> socialService.deleteComment("comment-1", "moderator-user"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, error.getStatusCode());
+        verify(comments, never()).save(comment);
+        verify(identityClient, never()).notifyModerationDeletion(
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    @Test
+    void moderatorDeletionOfPostPreservesReasonInAuthorNotice() throws Exception {
+        SocialPost post = itemPost("post-1", "author");
+        when(posts.findByIdForUpdate("post-1")).thenReturn(Optional.of(post));
+        when(identityClient.getUser("moderator-user"))
+                .thenReturn(new ObjectMapper().readTree("{\"role\":\"moderator\"}"));
+        when(comments.findByPostIdOrderByCreatedAtAsc("post-1")).thenReturn(List.of());
+        when(ratings.findByPostId("post-1")).thenReturn(List.of());
+        when(votes.findByPostId("post-1")).thenReturn(List.of());
+        when(shares.findByPostId("post-1")).thenReturn(List.of());
+
+        socialService.deletePost("post-1", "moderator-user", "Spam o contenido repetitivo");
+
+        verify(posts).delete(post);
+        verify(identityClient).notifyModerationDeletion(
+                "author", "moderator-user", "post", "post-1", "Spam o contenido repetitivo");
     }
 
     private SocialPost itemPost(String id, String authorId) {

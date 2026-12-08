@@ -22,6 +22,7 @@ public final class ReportDtos {
             String id,
             String targetType,
             String targetId,
+            String targetPostId,
             String targetLabel,
             String targetUsername,
             String targetAuthorUsername,

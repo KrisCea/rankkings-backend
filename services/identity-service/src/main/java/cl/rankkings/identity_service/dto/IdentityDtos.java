@@ -37,6 +37,13 @@ public final class IdentityDtos {
             @NotBlank String itemId,
             @NotBlank @Size(max = 500) String itemTitle
     ) {}
+    public record ModerationDeletionNoticeInput(
+            @NotBlank String recipientId,
+            @NotBlank String moderatorId,
+            @NotBlank @Pattern(regexp = "post|comment|review") String contentType,
+            @NotBlank String contentId,
+            @NotBlank @Size(max = 1000) String reason
+    ) {}
     public record NotificationItem(
             String id,
             String activityType,
@@ -44,6 +51,7 @@ public final class IdentityDtos {
             String postId,
             String itemId,
             String itemTitle,
+            String moderationReason,
             String createdAt,
             String readAt
     ) {}

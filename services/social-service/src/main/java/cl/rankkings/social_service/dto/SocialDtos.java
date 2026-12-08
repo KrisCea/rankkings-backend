@@ -96,6 +96,17 @@ public final class SocialDtos {
     public record RatingInput(@NotNull @DecimalMin("1.0") @DecimalMax("10.0") Double score) {}
     public record ShareInput(@NotBlank String recipientId) {}
     public record NewCommentInput(@NotBlank @Size(max = 2000) String text, String parentId, String replyToUsername) {}
+    public record ModerationDeletionInput(@NotBlank @Size(max = 1000) String reason) {}
+    public record AiCommentAnalysisInput(
+            @NotNull Boolean flagged,
+            @NotNull @DecimalMin("0.0") @DecimalMax("1.0") Double confidence,
+            @Size(max = 1000) String reason,
+            @Size(max = 100) String modelVersion
+    ) {}
+    public record AiCommentReviewInput(
+            @NotBlank String decision,
+            @Size(max = 1000) String reason
+    ) {}
     public record ImageUploadInput(
             @NotBlank String contentType,
             @NotNull @Positive @Max(10_485_760) Long sizeBytes,

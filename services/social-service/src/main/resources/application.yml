@@ -25,6 +25,7 @@ spring:
     enabled: false
 rankkings:
   internal-key: ${INTERNAL_SERVICE_KEY:}
+  ai-service-key: ${AI_MODERATION_SERVICE_KEY:}
   identity-url: ${IDENTITY_SERVICE_URL:http://localhost:8081}
   catalog-url: ${CATALOG_SERVICE_URL:http://localhost:8082}
   media:

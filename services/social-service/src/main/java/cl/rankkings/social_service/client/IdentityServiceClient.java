@@ -62,6 +62,7 @@ public class IdentityServiceClient {
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo preparar la notificación de favoritos", exception);
         }
+
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -74,6 +75,46 @@ public class IdentityServiceClient {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Notificación de favoritos interrumpida");
         } catch (Exception exception) {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity no está disponible para notificaciones");
+        }
+    }
+
+    public void notifyModerationDeletion(
+            String recipientId,
+            String moderatorId,
+            String contentType,
+            String contentId,
+            String reason
+    ) {
+        Map<String, String> payload = Map.of(
+                "recipientId", recipientId,
+                "moderatorId", moderatorId,
+                "contentType", contentType,
+                "contentId", contentId,
+                "reason", reason
+        );
+        HttpRequest request;
+        try {
+            request = HttpRequest.newBuilder(URI.create(identityUrl + "/internal/notifications/moderation-deletion"))
+                    .timeout(Duration.ofSeconds(3))
+                    .header("X-Internal-Key", internalKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(payload)))
+                    .build();
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "No se pudo preparar el aviso de moderación", exception);
+        }
+        try {
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Identity rechazó el aviso de moderación");
+            }
+        } catch (ResponseStatusException exception) {
+            throw exception;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Aviso de moderación interrumpido");
+        } catch (Exception exception) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Identity no está disponible para avisos de moderación");
         }
     }
 

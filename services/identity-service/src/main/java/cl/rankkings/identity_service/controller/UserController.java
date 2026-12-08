@@ -11,6 +11,7 @@ import cl.rankkings.identity_service.dto.IdentityDtos.VerificationDecision;
 import cl.rankkings.identity_service.dto.IdentityDtos.VerificationRejectionInput;
 import cl.rankkings.identity_service.dto.IdentityDtos.VerificationRequestInput;
 import cl.rankkings.identity_service.dto.IdentityDtos.FavoriteActivityInput;
+import cl.rankkings.identity_service.dto.IdentityDtos.ModerationDeletionNoticeInput;
 import cl.rankkings.identity_service.dto.IdentityDtos.NotificationInbox;
 import cl.rankkings.identity_service.dto.IdentityDtos.NotificationPreferences;
 import cl.rankkings.identity_service.service.UserService;
@@ -107,6 +108,14 @@ public class UserController {
             @RequestHeader(value = "X-Internal-Key", required = false) String key
     ) {
         notificationService.notifyFavoriteActivity(input, key);
+    }
+
+    @PostMapping("/internal/notifications/moderation-deletion")
+    public void notifyModerationDeletion(
+            @Valid @RequestBody ModerationDeletionNoticeInput input,
+            @RequestHeader(value = "X-Internal-Key", required = false) String key
+    ) {
+        notificationService.notifyModerationDeletion(input, key);
     }
 
     @PostMapping("/admin/users/promote")

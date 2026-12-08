@@ -88,6 +88,33 @@ class SessionGatewayFilterTest {
         assertEquals(HttpStatus.SERVICE_UNAVAILABLE, exception.getStatusCode());
     }
 
+    @Test
+    void moderatorCanReachModerationRoutesButNotOtherAdminRoutes() {
+        String moderatorPrincipal = PRINCIPAL.replace("\"role\": \"user\"", "\"role\": \"moderator\"");
+        ExchangeFunction identity = request -> Mono.just(ClientResponse.create(HttpStatus.OK)
+                .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .body(moderatorPrincipal)
+                .build());
+        SessionGatewayFilter filter = createFilter(identity);
+
+        AtomicReference<ServerHttpRequest> moderationRequest = new AtomicReference<>();
+        MockServerWebExchange moderationExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/admin/moderation/ai-comments")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .build()
+        );
+        filter.filter(moderationExchange, capture(moderationRequest)).block();
+        assertEquals("moderator", moderationRequest.get().getHeaders().getFirst("X-User-Role"));
+
+        MockServerWebExchange usersExchange = MockServerWebExchange.from(
+                MockServerHttpRequest.get("/api/admin/users")
+                        .header("Authorization", "Bearer " + TOKEN)
+                        .build()
+        );
+        filter.filter(usersExchange, capture(new AtomicReference<>())).block();
+        assertEquals(HttpStatus.FORBIDDEN, usersExchange.getResponse().getStatusCode());
+    }
+
     private SessionGatewayFilter createFilter(ExchangeFunction identity) {
         WebClient client = WebClient.builder().exchangeFunction(identity).build();
         return new SessionGatewayFilter(client, "http://identity.test", INTERNAL_KEY, "https://app.example.test");

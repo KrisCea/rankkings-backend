@@ -31,14 +31,17 @@ public class UserNotification {
     @Column(name = "activity_id", nullable = false)
     private String activityId;
 
-    @Column(name = "post_id", nullable = false)
+    @Column(name = "post_id")
     private String postId;
 
-    @Column(name = "item_id", nullable = false)
+    @Column(name = "item_id")
     private String itemId;
 
-    @Column(name = "item_title", nullable = false, length = 500)
+    @Column(name = "item_title", length = 500)
     private String itemTitle;
+
+    @Column(name = "moderation_reason", length = 1000)
+    private String moderationReason;
 
     @Column(name = "created_at", nullable = false)
     private Instant createdAt = Instant.now();

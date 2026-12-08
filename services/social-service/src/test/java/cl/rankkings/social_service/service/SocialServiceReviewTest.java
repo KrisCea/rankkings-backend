@@ -132,17 +132,47 @@ class SocialServiceReviewTest {
         itemPost.setKind("item");
         itemPost.setModerationStatus("approved");
         when(posts.findById("post-1")).thenReturn(Optional.of(itemPost));
-        JsonNode author = commentAuthorNode();
+        JsonNode author = commentAuthorNode("admin");
         when(identityClient.getUser("commenter")).thenReturn(author);
         when(likes.countByCommentId(anyString())).thenReturn(0L);
         when(likes.findByCommentIdAndUserId(anyString(), anyString())).thenReturn(Optional.empty());
 
-        socialService.addComment("post-1", new NewCommentInput("Hola", null, null), "commenter");
+        Map<String, Object> response =
+                socialService.addComment("post-1", new NewCommentInput("Hola", null, null), "commenter");
 
         ArgumentCaptor<PostComment> comment = ArgumentCaptor.forClass(PostComment.class);
         verify(comments).save(comment.capture());
         assertEquals("comment", comment.getValue().getKind());
         assertEquals("approved", comment.getValue().getModerationStatus());
+        assertEquals("pending", comment.getValue().getAiAnalysisStatus());
+        assertEquals(true, ((Map<?, ?>) response.get("author")).get("isAdmin"));
+    }
+
+    @Test
+    void hidesAiFlaggedCommentsFromTheRegularListAndReturnsThemSeparately() {
+        SocialPost post = new SocialPost();
+        post.setId("post-1");
+        post.setModerationStatus("approved");
+        when(posts.findById("post-1")).thenReturn(Optional.of(post));
+
+        PostComment flaggedRoot = visibleComment("flagged-root", null, true);
+        flaggedRoot.setAiReviewStatus("pending");
+        PostComment safeReply = visibleComment("safe-reply", "flagged-root", false);
+        PostComment regularComment = visibleComment("regular", null, false);
+        when(comments.findByPostIdOrderByCreatedAtAsc("post-1"))
+                .thenReturn(List.of(flaggedRoot, safeReply, regularComment));
+        JsonNode author = commentAuthorNode("user");
+        when(identityClient.getUser("author")).thenReturn(author);
+        when(likes.countByCommentId(anyString())).thenReturn(0L);
+
+        List<Map<String, Object>> regularComments = socialService.comments("post-1", null);
+        List<Map<String, Object>> flaggedComments = socialService.aiFlaggedCommentsForPost("post-1", null);
+
+        assertEquals(List.of("regular"), regularComments.stream().map(comment -> comment.get("id")).toList());
+        assertEquals(List.of("flagged-root", "safe-reply"),
+                flaggedComments.stream().map(comment -> comment.get("id")).toList());
+        assertEquals(true, flaggedComments.get(0).get("isAiFlagged"));
+        assertEquals(false, flaggedComments.get(1).get("isAiFlagged"));
     }
 
     @Test
@@ -252,7 +282,7 @@ class SocialServiceReviewTest {
                 .thenReturn(Optional.of(itemPost));
         JsonNode item = itemNode();
         when(catalogClient.getItem("item-1", "viewer")).thenReturn(item);
-        JsonNode author = authorNode(false);
+        JsonNode author = authorNode(false, "admin");
         when(identityClient.getUser("owner")).thenReturn(author);
         when(ratings.findByPostId("post-1")).thenReturn(java.util.List.of());
         when(votes.countByPostId("post-1")).thenReturn(0L);
@@ -264,6 +294,7 @@ class SocialServiceReviewTest {
 
         assertEquals("post-1", result.get("id"));
         assertEquals("item", result.get("kind"));
+        assertEquals(true, ((Map<?, ?>) result.get("author")).get("isAdmin"));
     }
 
     @Test
@@ -317,12 +348,17 @@ class SocialServiceReviewTest {
     }
 
     private JsonNode authorNode(boolean verifiedAccount) {
+        return authorNode(verifiedAccount, "user");
+    }
+
+    private JsonNode authorNode(boolean verifiedAccount, String role) {
         JsonNode author = org.mockito.Mockito.mock(JsonNode.class);
         stubString(author, "id", "reviewer");
         stubString(author, "username", "ana");
         stubString(author, "displayName", "Ana");
         stubString(author, "avatarUrl", "");
         stubString(author, "accountType", "user");
+        stubString(author, "role", role);
         JsonNode verified = org.mockito.Mockito.mock(JsonNode.class);
         when(author.path("isVerified")).thenReturn(verified);
         when(verified.asBoolean(false)).thenReturn(verifiedAccount);
@@ -330,11 +366,29 @@ class SocialServiceReviewTest {
     }
 
     private JsonNode commentAuthorNode() {
+        return commentAuthorNode("user");
+    }
+
+    private JsonNode commentAuthorNode(String role) {
         JsonNode author = org.mockito.Mockito.mock(JsonNode.class);
         stubString(author, "id", "reviewer");
         stubString(author, "username", "ana");
         stubString(author, "avatarUrl", "");
+        stubString(author, "role", role);
         return author;
+    }
+
+    private PostComment visibleComment(String id, String parentId, boolean flagged) {
+        PostComment comment = new PostComment();
+        comment.setId(id);
+        comment.setPostId("post-1");
+        comment.setAuthorId("author");
+        comment.setParentId(parentId);
+        comment.setText(id);
+        comment.setModerationStatus("approved");
+        comment.setAiFlagged(flagged);
+        comment.setAiReviewStatus(flagged ? "pending" : null);
+        return comment;
     }
 
     private JsonNode itemNode() {

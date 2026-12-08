@@ -5,7 +5,9 @@ import cl.rankkings.social_service.dto.ReportDtos.CreateReportInput;
 import cl.rankkings.social_service.dto.ReportDtos.ReportQueueItem;
 import cl.rankkings.social_service.dto.ReportDtos.ReviewReportInput;
 import cl.rankkings.social_service.model.ContentReport;
+import cl.rankkings.social_service.model.PostComment;
 import cl.rankkings.social_service.model.SocialPost;
+import cl.rankkings.social_service.repository.CommentRepository;
 import cl.rankkings.social_service.repository.ContentReportRepository;
 import cl.rankkings.social_service.repository.PostRepository;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +29,7 @@ public class ReportService {
     private static final List<String> QUEUE_STATUSES = List.of("pending", "reviewed", "dismissed");
 
     private final ContentReportRepository reports;
+    private final CommentRepository comments;
     private final PostRepository posts;
     private final IdentityServiceClient identityClient;
 
@@ -46,6 +49,20 @@ public class ReportService {
         identityClient.getUser(accountId);
         rejectSelfReport(currentUserId, accountId);
         return toQueueItem(save(input, currentUserId, "account", accountId));
+    }
+
+    @Transactional
+    public ReportQueueItem reportComment(String commentId, CreateReportInput input, String reporterId) {
+        String currentUserId = requireUser(reporterId);
+        PostComment comment = comments.findByIdAndDeletedAtIsNull(commentId)
+                .filter(value -> "comment".equals(value.getKind())
+                        && "approved".equals(value.getModerationStatus()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comentario no encontrado"));
+        posts.findById(comment.getPostId())
+                .filter(value -> "approved".equals(value.getModerationStatus()))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Publicación no encontrada"));
+        rejectSelfReport(currentUserId, comment.getAuthorId());
+        return toQueueItem(save(input, currentUserId, "comment", commentId));
     }
 
     @Transactional(readOnly = true)
@@ -102,14 +119,29 @@ public class ReportService {
 
     private ReportQueueItem toQueueItem(ContentReport report) {
         JsonNode reporter = identityClient.getUser(report.getReporterId());
-        String targetLabel = "account".equals(report.getTargetType()) ? "Cuenta no disponible" : "Publicación no disponible";
+        String targetLabel = switch (report.getTargetType()) {
+            case "account" -> "Cuenta no disponible";
+            case "comment" -> "Comentario no disponible";
+            default -> "Publicación no disponible";
+        };
         String targetUsername = null;
         String targetAuthorUsername = null;
+        String targetPostId = null;
         if ("account".equals(report.getTargetType())) {
             JsonNode target = findUser(report.getTargetId());
             if (target != null) {
                 targetLabel = target.path("displayName").asString(target.path("username").asString("Cuenta"));
                 targetUsername = target.path("username").asString(null);
+            }
+        } else if ("comment".equals(report.getTargetType())) {
+            PostComment comment = comments.findById(report.getTargetId()).orElse(null);
+            if (comment != null) {
+                targetLabel = comment.getText();
+                targetPostId = comment.getPostId();
+                JsonNode author = findUser(comment.getAuthorId());
+                if (author != null) {
+                    targetAuthorUsername = author.path("username").asString(null);
+                }
             }
         } else {
             SocialPost post = posts.findById(report.getTargetId()).orElse(null);
@@ -132,6 +164,7 @@ public class ReportService {
                 report.getId(),
                 report.getTargetType(),
                 report.getTargetId(),
+                targetPostId,
                 targetLabel,
                 targetUsername,
                 targetAuthorUsername,

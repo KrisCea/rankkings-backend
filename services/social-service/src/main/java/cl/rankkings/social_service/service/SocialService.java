@@ -2,6 +2,8 @@ package cl.rankkings.social_service.service;
 
 import cl.rankkings.social_service.client.CatalogServiceClient;
 import cl.rankkings.social_service.client.IdentityServiceClient;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentAnalysisInput;
+import cl.rankkings.social_service.dto.SocialDtos.AiCommentReviewInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewCommentInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewPostInput;
 import cl.rankkings.social_service.dto.SocialDtos.NewReviewInput;
@@ -153,6 +155,34 @@ public class SocialService {
         return moderationService.decide(type, id, approve, reason, viewerId);
     }
 
+    @Transactional(readOnly = true)
+    public Map<String, Object> aiFlaggedComments(int page, int limit, String viewerId) {
+        return moderationService.aiFlaggedComments(page, limit, viewerId);
+    }
+
+    @Transactional
+    public Map<String, Object> reviewAiFlaggedComment(
+            String id,
+            AiCommentReviewInput input,
+            String moderatorId
+    ) {
+        return moderationService.reviewAiFlaggedComment(id, input, moderatorId);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> pendingAiComments(int limit, String key) {
+        return moderationService.pendingAiComments(limit, key);
+    }
+
+    @Transactional
+    public Map<String, Object> recordAiCommentAnalysis(
+            String id,
+            AiCommentAnalysisInput input,
+            String key
+    ) {
+        return moderationService.recordAiCommentAnalysis(id, input, key);
+    }
+
     @Transactional
     public Map<String, Object> createPost(NewPostInput input, String viewerId) {
         String authorId = requireUser(viewerId);
@@ -220,10 +250,18 @@ public class SocialService {
 
     @Transactional
     public void deletePost(String postId, String viewerId) {
+        deletePost(postId, viewerId, null);
+    }
+
+    @Transactional
+    public void deletePost(String postId, String viewerId, String reason) {
         requireUser(viewerId);
         SocialPost post = posts.findByIdForUpdate(postId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Publicación no encontrada"));
-        requireOwnerOrAdmin(post.getAuthorId(), viewerId);
+        boolean moderationDeletion = requireOwnerOrModerator(post.getAuthorId(), viewerId, reason);
+        if (moderationDeletion) {
+            notifyModerationDeletion("post", postId, post.getAuthorId(), viewerId, reason);
+        }
 
         List<PostComment> postComments = comments.findByPostIdOrderByCreatedAtAsc(postId);
         List<String> commentIds = postComments.stream().map(PostComment::getId).toList();
@@ -244,16 +282,25 @@ public class SocialService {
 
     @Transactional
     public void deleteReview(String postId, String reviewId, String viewerId) {
+        deleteReview(postId, reviewId, viewerId, null);
+    }
+
+    @Transactional
+    public void deleteReview(String postId, String reviewId, String viewerId, String reason) {
         requireUser(viewerId);
         SocialPost post = requirePost(postId);
         requireItemPost(post);
         PostComment review = comments.findById(reviewId)
                 .filter(comment -> postId.equals(comment.getPostId()) && "review".equals(comment.getKind()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Reseña no encontrada"));
-        requireOwnerOrAdmin(review.getAuthorId(), viewerId);
+        boolean moderationDeletion = requireOwnerOrModerator(review.getAuthorId(), viewerId, reason);
 
         if (review.getDeletedAt() == null) {
             review.setDeletedAt(Instant.now());
+            if (moderationDeletion) {
+                markCommentModeratedForDeletion(review, viewerId, reason);
+                notifyModerationDeletion("review", reviewId, review.getAuthorId(), viewerId, reason);
+            }
             comments.save(review);
             likes.deleteAll(likes.findByCommentId(reviewId));
             if (review.getAuthorScore() != null) {
@@ -276,14 +323,23 @@ public class SocialService {
 
     @Transactional
     public void deleteComment(String commentId, String viewerId) {
+        deleteComment(commentId, viewerId, null);
+    }
+
+    @Transactional
+    public void deleteComment(String commentId, String viewerId, String reason) {
         requireUser(viewerId);
         PostComment comment = comments.findById(commentId)
                 .filter(value -> "comment".equals(value.getKind()))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comentario no encontrado"));
-        requireOwnerOrAdmin(comment.getAuthorId(), viewerId);
+        boolean moderationDeletion = requireOwnerOrModerator(comment.getAuthorId(), viewerId, reason);
 
         if (comment.getDeletedAt() == null) {
             comment.setDeletedAt(Instant.now());
+            if (moderationDeletion) {
+                markCommentModeratedForDeletion(comment, viewerId, reason);
+                notifyModerationDeletion("comment", commentId, comment.getAuthorId(), viewerId, reason);
+            }
             comments.save(comment);
             likes.deleteAll(likes.findByCommentId(commentId));
         }
@@ -398,11 +454,39 @@ public class SocialService {
         List<PostComment> visibleComments = comments.findByPostIdOrderByCreatedAtAsc(postId).stream()
                 .filter(comment -> canView(comment, viewerId))
                 .toList();
+        java.util.Set<String> flaggedRootIds = visibleComments.stream()
+                .filter(comment -> comment.getParentId() == null && isAiFlaggedPending(comment))
+                .map(PostComment::getId)
+                .collect(java.util.stream.Collectors.toSet());
         java.util.Set<String> visibleIds = visibleComments.stream().map(PostComment::getId)
                 .collect(java.util.stream.Collectors.toSet());
         return visibleComments.stream()
+                .filter(comment -> !isAiFlaggedPending(comment))
+                .filter(comment -> comment.getParentId() == null || !flaggedRootIds.contains(comment.getParentId()))
                 .filter(comment -> comment.getParentId() == null || visibleIds.contains(comment.getParentId()))
                 .map(comment -> presentComment(comment, viewerId)).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<Map<String, Object>> aiFlaggedCommentsForPost(String postId, String viewerId) {
+        SocialPost post = requirePost(postId);
+        requireVisible(post, viewerId);
+        List<PostComment> visibleComments = comments.findByPostIdOrderByCreatedAtAsc(postId).stream()
+                .filter(comment -> canView(comment, viewerId))
+                .toList();
+        java.util.Set<String> flaggedRootIds = visibleComments.stream()
+                .filter(comment -> comment.getParentId() == null && isAiFlaggedPending(comment))
+                .map(PostComment::getId)
+                .collect(java.util.stream.Collectors.toSet());
+        return visibleComments.stream()
+                .filter(comment -> isAiFlaggedPending(comment)
+                        || (comment.getParentId() != null && flaggedRootIds.contains(comment.getParentId())))
+                .map(comment -> {
+                    Map<String, Object> result = presentComment(comment, viewerId);
+                    result.put("isAiFlagged", isAiFlaggedPending(comment));
+                    return result;
+                })
+                .toList();
     }
 
     @Transactional
@@ -538,7 +622,8 @@ public class SocialService {
         result.put("author", Map.of(
                 "id", key(author, "id"),
                 "username", key(author, "username"),
-                "avatarUrl", key(author, "avatarUrl")
+                "avatarUrl", key(author, "avatarUrl"),
+                "isAdmin", "admin".equals(key(author, "role"))
         ));
         boolean deleted = comment.getDeletedAt() != null;
         result.put("text", deleted ? "Comentario eliminado" : comment.getText());
@@ -592,6 +677,7 @@ public class SocialService {
                 "displayName", key(author, "displayName"),
                 "avatarUrl", key(author, "avatarUrl"),
                 "accountType", key(author, "accountType"),
+                "isAdmin", "admin".equals(key(author, "role")),
                 "isVerified", author.path("isVerified").asBoolean(false)
         );
     }
@@ -636,6 +722,10 @@ public class SocialService {
                 || isAdmin(viewerId);
     }
 
+    private boolean isAiFlaggedPending(PostComment comment) {
+        return comment.isAiFlagged() && "pending".equals(comment.getAiReviewStatus());
+    }
+
     private boolean isAdmin(String viewerId) {
         if (viewerId == null || viewerId.isBlank()) {
             return false;
@@ -655,15 +745,41 @@ public class SocialService {
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comentario no encontrado"));
     }
 
-    private void requireOwnerOrAdmin(String ownerId, String viewerId) {
+    private boolean requireOwnerOrModerator(String ownerId, String viewerId, String reason) {
         String currentUserId = requireUser(viewerId);
         if (currentUserId.equals(ownerId)) {
-            return;
+            return false;
         }
         String role = key(identityClient.getUser(currentUserId), "role");
-        if (!"admin".equals(role)) {
+        if (!"admin".equals(role) && !"moderator".equals(role)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No tienes permiso para eliminar este contenido");
         }
+        if (reason == null || reason.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica el motivo de la eliminación");
+        }
+        return true;
+    }
+
+    private void markCommentModeratedForDeletion(PostComment comment, String moderatorId, String reason) {
+        comment.setModerationStatus("rejected");
+        comment.setModeratedAt(Instant.now());
+        comment.setModeratedBy(moderatorId);
+        comment.setModerationReason(reason.trim());
+    }
+
+    private void notifyModerationDeletion(
+            String contentType,
+            String contentId,
+            String authorId,
+            String moderatorId,
+            String reason
+    ) {
+        afterCommit(
+                () -> identityClient.notifyModerationDeletion(
+                        authorId, moderatorId, contentType, contentId, reason.trim()),
+                "aviso de eliminación por moderación",
+                contentId
+        );
     }
 
     private void afterCommit(Runnable action, String resource, String resourceId) {

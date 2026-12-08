@@ -122,19 +122,31 @@ paths:
       tags: [Posts]
       operationId: deletePost
       summary: Eliminar una publicación y su Rankable Item asociado
-      description: Solo el autor de la publicación o un usuario con role=admin puede eliminarla. También se eliminan sus interacciones y adjuntos.
+      description: El autor puede eliminar su publicación. Moderator/admin deben enviar un motivo no vacío y el autor recibe una notificación; también se eliminan interacciones y adjuntos.
       security:
         - SessionCookie: []
         - BearerAuth: []
       parameters:
         - $ref: "#/components/parameters/PostId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationDeletionInput"
       responses:
         "204":
           description: Publicación y obra asociada eliminadas.
+        "400":
+          description: Moderator/admin no proporcionó un motivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: El usuario no es autor ni administrador.
+          description: El usuario no es autor, moderator ni administrador.
         "404":
           $ref: "#/components/responses/NotFound"
   /posts/by-item/{itemId}:
@@ -250,7 +262,7 @@ paths:
       tags: [Comments]
       operationId: deleteReview
       summary: Eliminar una reseña y retirar su puntuación
-      description: La reseña queda marcada como eliminada; solo su autor o un usuario con role=admin puede eliminarla.
+      description: La reseña queda marcada como eliminada. Moderator/admin deben enviar un motivo no vacío y el autor recibe una notificación.
       security:
         - SessionCookie: []
         - BearerAuth: []
@@ -262,13 +274,25 @@ paths:
           schema:
             type: string
             minLength: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationDeletionInput"
       responses:
         "204":
           description: Reseña eliminada y agregados de puntuación actualizados.
+        "400":
+          description: Moderator/admin no proporcionó un motivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: El usuario no es autor de la reseña ni administrador.
+          description: El usuario no es autor, moderator ni administrador.
         "404":
           $ref: "#/components/responses/NotFound"
   /posts/{postId}/media/uploads:
@@ -541,6 +565,7 @@ paths:
       tags: [Comments]
       operationId: getComments
       summary: Listar comentarios de una publicación
+      description: Los comentarios señalados por IA y pendientes de revisión se sirven por el endpoint ai-flagged y no aparecen en esta lista.
       security:
         - {}
         - SessionCookie: []
@@ -560,6 +585,33 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/ServerError"
+  /posts/{postId}/comments/ai-flagged:
+    get:
+      tags: [Comments]
+      operationId: getAiFlaggedCommentsForPost
+      summary: Listar comentarios señalados por IA para una publicación
+      description: >-
+        Devuelve alertas IA pendientes de revisión y las respuestas asociadas a
+        hilos cuyo comentario principal está señalado. No incluye el motivo ni
+        la confianza internos del modelo. Los falsos positivos descartados
+        regresan a la lista normal de comentarios.
+      security:
+        - {}
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/PostId"
+      responses:
+        "200":
+          description: Comentarios que la persona usuaria puede desplegar para consultar.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Comment"
+        "404":
+          $ref: "#/components/responses/NotFound"
     post:
       tags: [Comments]
       operationId: addComment
@@ -624,7 +676,7 @@ paths:
       tags: [Comments]
       operationId: deleteComment
       summary: Marcar un comentario como eliminado
-      description: Solo el autor del comentario o un usuario con role=admin puede eliminarlo. El comentario se conserva como marcador para mantener las respuestas.
+      description: El comentario se conserva como marcador para mantener las respuestas. Moderator/admin deben enviar un motivo no vacío y el autor recibe una notificación.
       security:
         - SessionCookie: []
         - BearerAuth: []
@@ -635,13 +687,25 @@ paths:
           schema:
             type: string
             minLength: 1
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ModerationDeletionInput"
       responses:
         "204":
           description: Comentario marcado como eliminado.
+        "400":
+          description: Moderator/admin no proporcionó un motivo.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          description: El usuario no es autor del comentario ni administrador.
+          description: El usuario no es autor, moderator ni administrador.
         "404":
           $ref: "#/components/responses/NotFound"
   /admin/moderation:
@@ -691,6 +755,76 @@ paths:
           description: Se requiere rol admin.
         "500":
           $ref: "#/components/responses/ServerError"
+  /admin/moderation/ai-comments:
+    get:
+      tags: [Moderation]
+      operationId: getAiFlaggedComments
+      summary: Listar comentarios señalados por el modelo
+      description: Predicciones pendientes de revisión humana; no cambian la visibilidad del comentario.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        "200":
+          description: Página de comentarios señalados pendientes de revisión.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiModerationQueuePage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Se requiere rol moderator o admin.
+  /admin/moderation/ai-comments/{id}/review:
+    post:
+      tags: [Moderation]
+      operationId: reviewAiFlaggedComment
+      summary: Confirmar o descartar una alerta del modelo
+      description: Confirmar requiere motivo y rechaza el comentario; descartar lo mantiene visible.
+      security:
+        - SessionCookie: []
+        - BearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/ModerationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AiCommentReviewInput"
+      responses:
+        "200":
+          description: Revisión humana registrada.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AiCommentReviewResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Se requiere rol moderator o admin.
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
   /reports/posts/{postId}:
     post:
       tags: [Moderation]
@@ -752,6 +886,45 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: Ya existe un reporte pendiente del mismo autor para esta cuenta.
+  /reports/comments/{commentId}:
+    post:
+      tags: [Moderation]
+      operationId: reportComment
+      summary: Reportar un comentario
+      security:
+        - SessionCookie: []
+      parameters:
+        - name: commentId
+          in: path
+          required: true
+          schema:
+            type: string
+            minLength: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateReportInput"
+      responses:
+        "201":
+          description: Reporte registrado para revisión.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportQueueItem"
+        "400":
+          description: No puedes reportar tu propio comentario.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Ya existe un reporte pendiente del mismo autor para este comentario.
   /admin/reports:
     get:
       tags: [Moderation]
@@ -1144,6 +1317,96 @@ components:
               type: [string, "null"]
             hasMore:
               type: boolean
+    AiModerationQueuePage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AiFlaggedModerationComment"
+        page:
+          type: object
+          required: [page, limit, hasMore]
+          properties:
+            page:
+              type: integer
+            limit:
+              type: integer
+            hasMore:
+              type: boolean
+    AiFlaggedModerationComment:
+      type: object
+      required: [id, type, status, submittedAt, author, content, ai]
+      properties:
+        id:
+          type: string
+        type:
+          const: comment
+        status:
+          $ref: "#/components/schemas/ModerationStatus"
+        submittedAt:
+          type: string
+          format: date-time
+        author:
+          $ref: "#/components/schemas/ModerationAuthor"
+        content:
+          type: object
+          required: [postId, text, kind, parentId]
+          properties:
+            postId:
+              type: string
+            text:
+              type: string
+            kind:
+              type: string
+              enum: [comment, review]
+            parentId:
+              type: [string, "null"]
+            itemId:
+              type: string
+            authorScore:
+              type: [number, "null"]
+        ai:
+          type: object
+          required: [confidence, reason, modelVersion, analyzedAt]
+          properties:
+            confidence:
+              type: [number, "null"]
+              minimum: 0
+              maximum: 1
+            reason:
+              type: [string, "null"]
+            modelVersion:
+              type: [string, "null"]
+            analyzedAt:
+              type: [string, "null"]
+              format: date-time
+    AiCommentReviewInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision:
+          type: string
+          enum: [confirmed, dismissed]
+        reason:
+          type: string
+          maxLength: 1000
+    AiCommentReviewResult:
+      type: object
+      required: [id, decision, moderationStatus, reviewedAt]
+      properties:
+        id:
+          type: string
+        decision:
+          type: string
+          enum: [confirmed, dismissed]
+        moderationStatus:
+          $ref: "#/components/schemas/ModerationStatus"
+        reviewedAt:
+          type: string
+          format: date-time
     ModerationDecision:
       type: object
       required: [id, type, status, moderatedAt, moderatedBy, reason]
@@ -1210,15 +1473,17 @@ components:
               type: boolean
     ReportQueueItem:
       type: object
-      required: [id, targetType, targetId, targetLabel, category, status, submittedAt, reporterUsername]
+      required: [id, targetType, targetId, targetPostId, targetLabel, category, status, submittedAt, reporterUsername]
       properties:
         id:
           type: string
         targetType:
           type: string
-          enum: [post, account]
+          enum: [post, comment, account]
         targetId:
           type: string
+        targetPostId:
+          type: [string, "null"]
         targetLabel:
           type: string
         targetUsername:
@@ -1269,6 +1534,8 @@ components:
         accountType:
           type: string
           enum: [individual, business]
+        isAdmin:
+          type: boolean
         isVerified:
           type: boolean
     Creator:
@@ -1493,6 +1760,8 @@ components:
         avatarUrl:
           type: string
           format: uri
+        isAdmin:
+          type: boolean
     Comment:
       type: object
       additionalProperties: false
@@ -1516,6 +1785,9 @@ components:
         isDeleted:
           type: boolean
           description: Indica si el texto fue eliminado; el marcador conserva el hilo de respuestas.
+        isAiFlagged:
+          type: boolean
+          description: Indica que la IA lo señaló y está pendiente de revisión; aparece en la lista ai-flagged.
         authorScore:
           type: [number, "null"]
           minimum: 1
@@ -1721,6 +1993,15 @@ components:
         type:
           type: string
           enum: [video, external]
+    ModerationDeletionInput:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 1000
     NewCommentInput:
       type: object
       additionalProperties: false
