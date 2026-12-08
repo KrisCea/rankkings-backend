@@ -40,6 +40,8 @@ spring:
       on-profile: local
   datasource:
     url: ${SOCIAL_DB_URL:jdbc:h2:file:./data/social_db}
+rankkings:
+  swagger-local-access: true
 
 ---
 spring:

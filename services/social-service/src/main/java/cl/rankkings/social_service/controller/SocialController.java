@@ -17,6 +17,8 @@ import cl.rankkings.social_service.dto.ReportDtos.ReviewReportInput;
 import cl.rankkings.social_service.service.ReportService;
 import cl.rankkings.social_service.service.PostMediaService;
 import cl.rankkings.social_service.service.SocialService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -121,6 +123,11 @@ public class SocialController {
     }
 
     @GetMapping("/internal/ai/moderation/comments")
+    @Operation(
+            summary = "Obtener comentarios y reseñas pendientes de análisis",
+            description = "Endpoint privado del consumidor IA. Requiere AI_MODERATION_SERVICE_KEY mediante el encabezado X-Internal-Key.",
+            security = @SecurityRequirement(name = "aiServiceKey")
+    )
     public List<Map<String, Object>> pendingAiComments(
             @RequestParam(defaultValue = "25") int limit,
             @RequestHeader(value = "X-Internal-Key", required = false) String key
@@ -129,6 +136,11 @@ public class SocialController {
     }
 
     @PutMapping("/internal/ai/moderation/comments/{id}/analysis")
+    @Operation(
+            summary = "Registrar el resultado del análisis de un comentario",
+            description = "Endpoint privado del consumidor IA. Requiere AI_MODERATION_SERVICE_KEY mediante el encabezado X-Internal-Key.",
+            security = @SecurityRequirement(name = "aiServiceKey")
+    )
     public Map<String, Object> recordAiCommentAnalysis(
             @PathVariable String id,
             @Valid @RequestBody AiCommentAnalysisInput input,

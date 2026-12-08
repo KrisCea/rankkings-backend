@@ -6,6 +6,8 @@ La moderación automática vive inicialmente en `social-service`, que ya es due�
 
 El modelo debe ejecutarse en una red privada con acceso directo a `social-service` (estos endpoints no se publican en el API Gateway). En un despliegue por contenedores, configura `SERVICE_BIND_ADDRESS=0.0.0.0` y limita el acceso a la red privada; en desarrollo local el consumidor puede conectar a `http://localhost:8083`. Configura en `social-service` el secreto `AI_MODERATION_SERVICE_KEY`; el consumidor debe enviarlo como `X-Internal-Key`. No reutilices `INTERNAL_SERVICE_KEY`.
 
+Para probar los endpoints manualmente en desarrollo local, abre `http://localhost:8083/swagger-ui/index.html`. En **Authorize**, ingresa el mismo valor de `AI_MODERATION_SERVICE_KEY` y luego ejecuta los endpoints de **AI Moderation**. Swagger solo se deja pasar por el filtro de confianza bajo el perfil `local`; los endpoints del modelo continúan exigiendo su clave y no se exponen en API Gateway.
+
 1. Consulta `GET /internal/ai/moderation/comments?limit=25` periódicamente. `limit` admite de 1 a 100. La respuesta es una lista ordenada de comentarios y reseñas pendientes:
 
    ```json

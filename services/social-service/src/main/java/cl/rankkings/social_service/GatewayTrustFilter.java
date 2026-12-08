@@ -17,6 +17,20 @@ import java.security.MessageDigest;
 public class GatewayTrustFilter extends OncePerRequestFilter {
     @Value("${rankkings.internal-key:}") private String internalKey;
     @Value("${rankkings.ai-service-key:}") private String aiServiceKey;
+    @Value("${rankkings.swagger-local-access:false}") private boolean swaggerLocalAccess;
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        if (!swaggerLocalAccess) {
+            return false;
+        }
+        String path = request.getRequestURI();
+        return "/swagger-ui.html".equals(path)
+                || path.startsWith("/swagger-ui/")
+                || "/v3/api-docs".equals(path)
+                || path.startsWith("/v3/api-docs/");
+    }
+
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain) throws ServletException,IOException {
         String given=request.getHeader("X-Internal-Key");
         String expectedKey = request.getRequestURI().startsWith("/internal/ai/moderation/")

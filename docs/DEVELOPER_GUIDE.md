@@ -106,7 +106,7 @@ Una declaración de creador hecha por el uploader con cuenta verificada se aprue
 3. En el repositorio del frontend, ejecuta `npm ci` y `npm run dev`.
 4. Para registrar una cuenta, el CAPTCHA de desarrollo está habilitado localmente; el enlace de verificación se escribe en la consola de Identity. Inicia sesión desde el frontend.
 
-URLs locales: Gateway `http://localhost:8080`, Identity `:8081`, Catalog `:8082`, Social `:8083`. Swagger está disponible en `/swagger-ui.html` en Identity, Catalog y Social.
+URLs locales: Gateway `http://localhost:8080`, Identity `:8081`, Catalog `:8082`, Social `:8083`. Abre Swagger Social en `http://localhost:8083/swagger-ui/index.html`; la documentación OpenAPI está en `http://localhost:8083/v3/api-docs`. Estas rutas se habilitan sin clave solo con el perfil local. Los endpoints del consumidor IA requieren configurar `AI_MODERATION_SERVICE_KEY` antes de iniciar los servicios y usar el mismo valor en el botón **Authorize** de Swagger; el endpoint sigue protegido con `X-Internal-Key` y no se enruta por el Gateway.
 
 ### Perfiles y persistencia
 
